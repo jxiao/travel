@@ -31,6 +31,15 @@ The API URL is public configuration. The API sends private results with `Cache-C
 
 To inspect the Pages artifact locally, run `python3 scripts/build_pages.py --api-origin https://travel-api.example.com` after building. It writes to a new directory at `dist/pages/`. The public build displays a sign-in screen.
 
+## Deploy the API on Render
+
+The [Render Blueprint](render.yaml) creates a Docker web service on Starter with a 1 GB persistent disk for SQLite. Render provides the public HTTPS address. Caddy runs inside the container and requires authentication for the app and API. The unauthenticated `/healthz` reports only service health.
+
+1. Connect this public repo in Render and create a Blueprint from `render.yaml`. Review the plan before provisioning.
+2. Set `TRAVEL_FRONTEND_ORIGIN` to `https://jxiao.github.io` for the default GitHub Pages address. Set the two usernames and bcrypt password hashes in the prompted variables. Use `caddy hash-password` interactively to generate each hash.
+3. In the Render service, add the private `trips.json` and the matching trip files under **Environment → Secret Files**. Upload only to the private API service. The service validates those files at startup, so an initial deploy may fail until the files are present. If migrating existing edits, restore a SQLite backup on the persistent disk at `/var/data/travel.sqlite3`.
+4. Verify that `/healthz` returns 200 and anonymous requests to `/api/catalog` return 401. Set GitHub's `TRAVEL_API_ORIGIN` Actions variable to the actual Render HTTPS origin, without a trailing slash, and run the Pages workflow.
+
 ## Maintain a trip
 
 - Add a trip to the private catalog at `trips.json` and create the matching JSON file. Use [the fictional examples](examples/trips/) as a starting point and retain stable IDs so existing edits continue to work.

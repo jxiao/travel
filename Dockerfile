@@ -1,0 +1,19 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY tsconfig.json ./
+COPY src/ ./src/
+COPY site/index.html site/styles.css site/fuji.webp ./site/
+RUN npm run build
+
+FROM caddy:2.10.2 AS reverse-proxy
+
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+COPY --from=reverse-proxy /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=frontend /build/site ./site/
+COPY scripts/serve.py scripts/validate.py ./scripts/
+COPY deploy/Caddyfile deploy/render-start.sh ./deploy/
+EXPOSE 10000
+CMD ["bash", "deploy/render-start.sh"]

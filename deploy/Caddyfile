@@ -20,6 +20,9 @@
 		}
 		header Cache-Control "private, no-store"
 		respond @unconfigured "Travel Journal is unavailable" 503
+		handle /healthz {
+			reverse_proxy {$TRAVEL_UPSTREAM:127.0.0.1:3000}
+		}
 		respond @pages_preflight 204
 		basic_auth {
 			{$TRAVEL_USER_ONE} {$TRAVEL_HASH_ONE}

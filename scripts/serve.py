@@ -178,10 +178,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "Could not access shared edits. Try again shortly."}, 503)
 
     def do_GET(self):
-        if urlsplit(self.path).path.startswith("/api/"):
-            self.api()
-        else:
-            super().do_GET()
+        path = urlsplit(self.path).path
+        if path == "/healthz":
+            return self.send_json({"status": "ok"})
+        if path.startswith("/api/"):
+            return self.api()
+        return super().do_GET()
 
     def do_POST(self):
         self.api(write=True)

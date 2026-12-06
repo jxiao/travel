@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/*.ts
+!site/
+!site/index.html
+!site/styles.css
+!site/fuji.webp
+!scripts/
+!scripts/serve.py
+!scripts/validate.py
+!deploy/
+!deploy/Caddyfile
+!deploy/render-start.sh
