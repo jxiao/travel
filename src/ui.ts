@@ -39,7 +39,7 @@ export function directions(destination: string, origin?: string, mode?: TravelMo
 }
 
 export function savedPlaceLink(url: string) {
-  const host = URL.parse(url)?.hostname;
+  const host = new URL(url).hostname;
   const label = host === "tabelog.com" || host === "www.tabelog.com" ? "Tabelog listing" :
     host === "maps.app.goo.gl" || host === "maps.google.com" ? "Open map" : "Open link";
   return link(label, url, "action");

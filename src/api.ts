@@ -14,13 +14,18 @@ function apiClient(origin: string, authorization?: string): Api {
     async request<T>(path: string, options?: RequestInit): Promise<T> {
       const headers = new Headers(options?.headers);
       if (authorization) headers.set("Authorization", authorization);
-      const response = await fetch(new URL("/api/" + path, origin), {
-        ...options,
-        headers,
-        cache: "no-store",
-        redirect: "error",
-        credentials: authorization ? "omit" : "same-origin",
-      });
+      let response: Response;
+      try {
+        response = await fetch(new URL("/api/" + path, origin), {
+          ...options,
+          headers,
+          cache: "no-store",
+          redirect: "error",
+          credentials: authorization ? "omit" : "same-origin",
+        });
+      } catch {
+        throw new Error("Couldn’t reach Travel Journal. Check your connection and try again.");
+      }
       if (!response.ok) {
         if (response.status === 401) throw new Error("The username or password was not accepted.");
         const result: { error?: string } = await response.json().catch(() => ({}));

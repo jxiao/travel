@@ -33,7 +33,6 @@ export function nearbyPlaces(trip: Trip, day?: Day) {
 }
 
 function upcoming(trip: Trip, day: Day, plans: Activity[]) {
-  if (tripToday(day.timezone ?? trip.timezone) !== day.date) return null;
   const time = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: day.timezone ?? trip.timezone,
   }).format(new Date());
@@ -86,13 +85,17 @@ export function placeInfo(place: Place, trip: Trip) {
   return info;
 }
 
-function finishRow(stop: HotelStop) {
+function finishRow(stop: HotelStop, print: boolean) {
   const item = node("li", "", "journey-stop hotel-stop");
   item.dataset.stop = stop.id;
   item.append(node("span", "H", "timeline-index hotel"), node("p", stop.label, "stop-time"),
     node("h4", stop.title));
   const checkIn = stop.label === "Check in tonight" ? stop.hotel.checkIn : null;
   if (checkIn) item.append(node("p", "Check-in " + checkIn + " local time", "muted"));
+  if (print) {
+    if (stop.hotel.address) item.append(node("p", stop.hotel.address, "print-address"));
+    return item;
+  }
   const actions = node("div", "", "stop-actions");
   actions.append(link("Reservation", "#booking-" + stop.hotel.id, "action"), directions(stop.query));
   item.append(actions);
@@ -114,11 +117,23 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   const ending = hotel && hotelStop(hotel, "finish", hotel.id === start?.id ? "Back tonight" : "Check in tonight");
   const starting = start && hotelStop(start, "start", "Start from");
   const leg = trip.transport.find(({ id }) => id === day.transport);
-  const next = print ? null : upcoming(trip, day, ordered);
+  const today = !print && tripToday(day.timezone ?? trip.timezone) === day.date;
+  const next = today ? upcoming(trip, day, ordered) : null;
 
   const head = node("header", "", "day-heading");
-  head.append(node("p", formatDate(day.date, longDate) + "  /  " + day.city, "eyebrow"),
+  head.append(node("p", (today ? "Today · " : "") + formatDate(day.date, longDate) + "  /  " + day.city, "eyebrow"),
     node("h2", day.title, "day-title"));
+  if (next) {
+    const nextCard = node("aside", "", "day-next");
+    const nextText = node("div");
+    nextText.append(node("p", "Next up · " + (next.time ?? next.period), "eyebrow"), node("strong", next.title));
+    nextCard.append(nextText);
+    const destination = queryFor(next);
+    if (destination) nextCard.append(directions(destination));
+    else if (next.booking) nextCard.append(link("Booking details", "#booking-" + next.booking, "action"));
+    else if (next === ordered[0] && leg?.destination) nextCard.append(directions(leg.destination, leg.origin, leg.mode, "Check route"));
+    head.append(nextCard);
+  }
   if (day.description) head.append(node("p", day.description, "day-description"));
   const facts = node("div", "", "day-facts");
   const stay = node("div");
@@ -137,16 +152,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   }
   head.append(facts);
   section.append(head);
-  if (next) {
-    const nextCard = node("aside", "", "day-next");
-    const nextText = node("div");
-    nextText.append(node("p", "Next up · " + (next.time ?? next.period), "eyebrow"), node("strong", next.title));
-    nextCard.append(nextText);
-    const destination = queryFor(next);
-    if (destination) nextCard.append(directions(destination));
-    section.append(nextCard);
-  }
-  if (!print && trip.timezone === "Asia/Tokyo") {
+  if (!print && (day.timezone ?? trip.timezone) === "Asia/Tokyo") {
     const quick = node("div", "", "day-quick-actions");
     quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
     quick.append(link("Saved options", "#places-options-" + day.date, "action"));
@@ -165,7 +171,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   const routeStops: RouteStop[] = [];
   const nearby = nearbyPlaces(trip, day).filter((place) => !ordered.some((plan) => plan.place === place.id));
   if (starting) {
-    const row = finishRow(starting);
+    const row = finishRow(starting, print);
     timeline.append(row);
     timelineRows.set(starting.id, row);
     routeStops.push(starting);
@@ -180,7 +186,9 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
     const place = placeFor(plan);
     const hint = day.legs?.find(({ to, from }) => to === plan.id && (!from || from === predecessor));
     if (query && previous && query !== previous && !fixed(plan)) {
-      timeline.append(transportRow(hint?.label ?? "On to " + (place?.title ?? plan.title), query, previous, hint?.mode, hint?.estimate));
+      const connector = transportRow(hint?.label ?? "On to " + (place?.title ?? plan.title), query, previous, hint?.mode, hint?.estimate);
+      if (!hint) connector.classList.add("timeline-connector");
+      timeline.append(connector);
     }
     const item = node("li", "", "journey-stop");
     item.dataset.stop = plan.id;
@@ -194,11 +202,12 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
     item.append(meta, node("h4", plan.title));
     if (plan.notes) item.append(node("p", plan.notes, "stop-description"));
     else if (place?.notes) item.append(node("p", place.notes, "stop-description"));
+    if (print && place?.address) item.append(node("p", place.address, "print-address"));
     const actions = node("div", "", "stop-actions");
     if (query) {
       actions.append(directions(query));
       if (!print) {
-        const show = node("button", "Find on route", "action");
+        const show = node("button", "Find on route", "action show-on-route");
         show.addEventListener("click", () => { selectStop(plan.id); setMode("route"); });
         actions.append(show);
       }
@@ -246,7 +255,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
     if (previous && previous !== ending.query && !leg) {
       timeline.append(transportRow("Back to the hotel", ending.query, previous));
     }
-    const row = finishRow(ending);
+    const row = finishRow(ending, print);
     timeline.append(row);
     timelineRows.set(ending.id, row);
     if (ending.query !== starting?.query) routeStops.push(ending);
@@ -305,7 +314,8 @@ export function itinerary(trip: Trip, today: Day | undefined, options: DayOption
   const next = node("button", "→", "day-arrow");
   next.setAttribute("aria-label", "Next day");
   controls.append(prev, select, next);
-  if (today) controls.append(link("Today", "#day-" + today.date, "action today-shortcut"));
+  const todayShortcut = today && link("Today", "#day-" + today.date, "action today-shortcut");
+  if (todayShortcut) controls.append(todayShortcut);
   const body = node("div");
   section.append(controls, body);
   let activeDate: string | undefined;
@@ -319,6 +329,7 @@ export function itinerary(trip: Trip, today: Day | undefined, options: DayOption
     select.selectedIndex = index;
     prev.disabled = index === 0;
     next.disabled = index === trip.days.length - 1;
+    if (todayShortcut) todayShortcut.hidden = today?.date === day.date;
     body.replaceChildren(dayView(trip, day, options));
   }
 

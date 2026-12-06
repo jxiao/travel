@@ -193,7 +193,8 @@ dialog h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
   body { background: white; }
   body > :not(#print-view) { display: none !important; }
   #print-view { display: block; }
-  .day-sheet { break-before: page; }
+  .day-sheet ~ .day-sheet { break-before: page; }
+  .print-address { font-size: .92rem; margin-top: 3px; }
   .journey-stop, .journey-leg { break-inside: avoid; }
   .stop-actions, .action { display: none !important; }
   .day-layout { display: block; }
@@ -252,6 +253,7 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .day-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; margin: 0 0 14px; }
 .day-next strong { display: block; }
 .day-next .action { display: inline-flex; align-items: center; min-height: 44px; }
+.day-return { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0 6px; }
 .day-quick-actions { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .day-quick-actions a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 760px) {
@@ -259,4 +261,5 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
   .hero h1 { font-size: clamp(2.5rem, 10vw, 3.75rem); }
   .place-list-item .stop-actions > a, .place-list-item .stop-actions > button { min-height: 44px; }
   .day-controls:has(.today-shortcut) { flex-wrap: wrap; }
+  .day-layout .timeline-connector, .stop-actions .show-on-route { display: none; }
 }

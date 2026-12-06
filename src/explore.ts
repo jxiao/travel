@@ -18,6 +18,7 @@ export type ExploreState = Partial<Record<Filter, string>> & {
 
 export interface ExploreOptions {
   nearbyDay?: Day;
+  fromDay?: Day;
   today?: Day;
   maps?: MapConfig;
   edit?: Edit;
@@ -25,7 +26,7 @@ export interface ExploreOptions {
   editIdea?: EditIdea;
 }
 
-export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today, maps, edit, change, editIdea }: ExploreOptions) {
+export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDay, today, maps, edit, change, editIdea }: ExploreOptions) {
   const section = panel("places");
   const head = node("div", "", "explore-heading");
   head.append(node("h2", "Saved places", "section-title"));
@@ -37,7 +38,7 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
   }
   section.append(head);
   const ideas = new Map(trip.ideas?.map((idea) => [idea.id, idea]));
-  const day = nearbyDay ?? today;
+  const day = fromDay ?? today;
   const nearby = nearbyPlaces(trip, day);
   const controls = node("div", "", "explore-filters");
   const search = node("input");
@@ -92,7 +93,7 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
   const body = node("div");
   viewControls.append(quick, mapButton);
   const advanced = details("Filters", controls);
-  advanced.open = Boolean(state.filtersOpen || state.city || nearbyDay);
+  advanced.open = Boolean(state.filtersOpen);
   advanced.addEventListener("toggle", () => { state.filtersOpen = advanced.open; });
   const reset = node("button", "Clear filters", "action");
   reset.addEventListener("click", () => {
@@ -127,8 +128,9 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
     const map = state.mode === "map";
     all.setAttribute("aria-pressed", String(!inputs.status.value));
     unscheduled.setAttribute("aria-pressed", String(inputs.status.value === "Unscheduled"));
-    advanced.querySelector("summary")!.textContent = placeFilters.some((key) => inputs[key].value) || proximity.checked ||
-      Boolean(inputs.status.value && inputs.status.value !== "Unscheduled") ? "Filters · active" : "Filters";
+    const filterLabels = [inputs.city.value, inputs.neighborhood.value, inputs.category.value,
+      inputs.status.value !== "Unscheduled" ? inputs.status.value : "", proximity.checked ? "Nearby" : ""].filter(Boolean);
+    advanced.querySelector("summary")!.textContent = ["Filters", ...filterLabels].join(" · ");
     mapButton.setAttribute("aria-pressed", String(map));
     body.replaceChildren();
     if (!visible.length) {
@@ -182,7 +184,7 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
           const add = node("button", "Add to a day", "action");
           add.setAttribute("aria-label", "Add " + place.title + " to a day");
           add.addEventListener("click", () => edit({ action: "add", place: place.id,
-            date: idea ? nearbyDay?.date ?? "" : day?.date ?? trip.start, title: place.title, period: "Afternoon" }));
+            date: idea ? fromDay?.date ?? "" : day?.date ?? trip.start, title: place.title, period: "Afternoon" }));
           actions.append(add);
         }
         if (editIdea && idea) {

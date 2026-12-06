@@ -250,7 +250,10 @@ function decodeRoute(value: string) {
 
 function more() {
   const section = panel("more", "Trip resources");
-  section.append(link("Planning checklist →", "#tasks", "list-link"), link("References and research →", "#references", "list-link"));
+  const print = node("button", "Print or save as PDF");
+  print.addEventListener("click", () => window.print());
+  section.append(link("Planning checklist", "#tasks", "list-link"), link("References and research", "#references", "list-link"),
+    print, node("p", "Save a copy before traveling to keep your itinerary and addresses handy offline.", "muted"));
   return section;
 }
 
@@ -315,7 +318,7 @@ function editDialog(trip: ViewTrip, item: EditDraft, save: SavePlan) {
       await save({ action: "unschedule", place: savedPlace }, false);
       dialog.close();
       window.dispatchEvent(new Event("travel:update"));
-      $("status").textContent = "Removed from this day. Still in Saved places.";
+      $("plan-status").textContent = "Removed from this day. Still in Saved places.";
     } catch (error) {
       status.textContent = errorMessage(error);
     } finally {
@@ -354,7 +357,7 @@ function editDialog(trip: ViewTrip, item: EditDraft, save: SavePlan) {
       dialog.close();
       location.hash = "day-" + target.date;
       window.dispatchEvent(new Event("travel:update"));
-      $("status").textContent = item.action === "move" ? "Itinerary updated." : "Place added to the itinerary.";
+      $("plan-status").textContent = item.action === "move" ? "Itinerary updated." : "Place added to the itinerary.";
     } catch (error) {
       status.textContent = errorMessage(error);
     } finally {
@@ -388,11 +391,14 @@ async function start() {
     lastPlan = JSON.stringify(plan);
     canEdit = true;
   } catch {
-    $("service-status").textContent = "Read-only itinerary · shared updates are unavailable.";
+    // The base itinerary is still usable if shared edits are temporarily unavailable.
   }
-  const tzDate = tripToday(trip.timezone);
-  const today = trip.days.find((day) => day.date === tzDate && !day.timezone) ??
-    trip.days.find((day) => day.timezone && day.date === tripToday(day.timezone));
+  function todayOnTrip() {
+    const tzDate = tripToday(trip.timezone);
+    return trip.days.find((day) => day.date === tzDate && !day.timezone) ??
+      trip.days.find((day) => day.timezone && day.date === tripToday(day.timezone));
+  }
+  let today = todayOnTrip();
   const trips = $("trips");
   if (!(trips instanceof HTMLSelectElement)) throw new Error("Missing trip selector.");
   trips.replaceChildren(...catalog.trips.map((entry) => new Option(entry.name, entry.id)));
@@ -448,7 +454,7 @@ async function start() {
       } else {
         document.getElementById("add-idea")?.focus({ preventScroll: true });
       }
-      $("status").textContent = !place ? "Idea deleted." : created ? "Idea saved for later." : "Idea updated.";
+      $("plan-status").textContent = !place ? "Idea deleted." : created ? "Idea saved for later." : "Idea updated.";
     });
   };
 
@@ -487,29 +493,31 @@ async function start() {
       let content;
       if (active === "places") {
         const restaurantRoute = hash === "places-restaurants" || hash.startsWith("places-restaurants-");
+        const date = /^places-(?:restaurants|near|options)-(\d{4}-\d{2}-\d{2})$/.exec(hash)?.[1];
+        const fromDay = trip.days.find((entry) => entry.date === date);
+        const back = fromDay && link("Back to " + formatDate(fromDay.date, routeDate), "#day-" + fromDay.date, "action day-return");
         const tabs = node("nav", "", "explore-nav");
         tabs.setAttribute("aria-label", "Explore");
         const savedTab = link("Places", "#places");
-        const restaurantTab = link("Find restaurants", "#places-restaurants");
+        const restaurantTab = link("Food", "#places-restaurants");
         (restaurantRoute ? restaurantTab : savedTab).setAttribute("aria-current", "page");
         tabs.append(savedTab, restaurantTab);
         if (restaurantRoute) {
-          const date = hash.slice("places-restaurants-".length);
-          const day = trip.days.find((entry) => entry.date === date) ?? today;
-          content = restaurants(day?.city ?? "", ideaEditor);
+          content = restaurants(fromDay ?? today, ideaEditor);
         } else {
-          const date = hash.startsWith("places-near-") ? hash.slice(12) : null;
-          options.nearbyDay = trip.days.find((day) => day.date === date);
+          options.fromDay = fromDay;
+          options.nearbyDay = hash.startsWith("places-near-") ? fromDay : undefined;
           if (scroll) {
-            const optionDay = hash.startsWith("places-options-")
-              ? trip.days.find((day) => day.date === hash.slice("places-options-".length)) : undefined;
+            const optionDay = hash.startsWith("places-options-") ? fromDay : undefined;
             exploreState.city = optionDay ? dayCity(optionDay) : hash.startsWith("places-city-") ? decodeRoute(hash.slice(12)) : "";
             exploreState.status = hash === "places-ideas" || optionDay ? "Unscheduled" : "";
-            Object.assign(exploreState, { search: "", neighborhood: "", category: "", nearby: Boolean(options.nearbyDay), mode: "list" });
+            Object.assign(exploreState, { search: "", neighborhood: "", category: "", nearby: Boolean(options.nearbyDay),
+              mode: "list", filtersOpen: false });
           }
           content = explore(trip, exploreState, options);
         }
         $("content").replaceChildren(tabs);
+        if (back) $("content").append(back);
       } else if (active === "city") {
         content = cityView(trip, decodeRoute(hash.slice(5)));
       } else {
@@ -541,9 +549,23 @@ async function start() {
     event.preventDefault();
     $("content").focus();
   });
+  function connectionStatus() {
+    $("service-status").textContent = navigator.onLine ?
+      canEdit ? "" : "Read-only itinerary · shared updates are unavailable." :
+      "Offline. You can still read this itinerary. Changes need a connection.";
+  }
+  window.addEventListener("online", connectionStatus);
+  window.addEventListener("offline", connectionStatus);
+  connectionStatus();
   let refreshedAt = Date.now();
   document.addEventListener("visibilitychange", async () => {
-    if (!canEdit || document.hidden || pendingWrites || document.querySelector("dialog[open]") || Date.now() - refreshedAt < 10_000) return;
+    if (document.hidden || pendingWrites || document.querySelector("dialog[open]")) return;
+    const currentDay = todayOnTrip();
+    if (currentDay?.date !== today?.date) {
+      today = currentDay;
+      navigate(false, true);
+    }
+    if (!canEdit || Date.now() - refreshedAt < 10_000) return;
     refreshedAt = Date.now();
     const version = writeVersion;
     try {
