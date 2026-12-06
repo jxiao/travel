@@ -1,6 +1,11 @@
 name: Deploy app shell to GitHub Pages
 on:
   workflow_dispatch:
+    inputs:
+      api_origin:
+        description: Private API HTTPS origin (defaults to the repository variable)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ jobs:
       - run: npm run build
       - name: Package public files
         env:
-          TRAVEL_API_ORIGIN: ${{ vars.TRAVEL_API_ORIGIN }}
+          TRAVEL_API_ORIGIN: ${{ inputs.api_origin || vars.TRAVEL_API_ORIGIN }}
         run: python3 scripts/build_pages.py --api-origin "$TRAVEL_API_ORIGIN"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

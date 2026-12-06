@@ -1,6 +1,6 @@
 # Travel Journal
 
-A mobile-first travel companion with a TypeScript frontend and a private Python API. GitHub Pages serves the public app shell. The API loads itinerary files from private server storage and keeps shared edits in SQLite.
+A mobile-first travel companion. GitHub Pages serves the public TypeScript app shell. The Cloudflare Worker serves the itinerary only after sign-in and keeps trip data and shared edits in a private D1 database. The Python and SQLite server is also available for local use.
 
 ## Run locally
 
@@ -17,7 +17,33 @@ python3 scripts/serve.py --data-dir examples/trips --database /tmp/travel-exampl
 
 Open http://127.0.0.1:3000. The example uses fictional data. For your own trips, use the existing schema and put the catalog and trip JSON files in `var/trips/`, or set `TRAVEL_DATA_DIR` to a private directory outside `site/`. Run the validator against that directory, and start the server without `--data-dir examples/trips`. Set `TRAVEL_DB` to a separate persistent, private file. Run the development server on loopback unless an authenticated preview proxy is in front of it.
 
-## GitHub Pages and the private API
+## Free deployment with Cloudflare Workers and D1
+
+Use the Cloudflare Free plans and keep GitHub Pages as the frontend. Enable your Cloudflare account's `workers.dev` subdomain. For a typical two-person itinerary, the daily quotas have ample headroom. D1 Free has daily read/write quotas and a total storage limit. Keep an occasional private export and check current limits if usage grows.
+
+1. Authenticate Wrangler on your machine, create the database, and fill in its ID in `wrangler.jsonc`. A database ID is deployment configuration. Keep credentials, trips, and backup files outside Git.
+   ```sh
+   npm exec -- wrangler login
+   npm exec -- wrangler d1 create travel-journal
+   ```
+2. Apply the schema and import the real trip from private storage. Replace the example directory with the private location of `trips.json` and the trip JSON files. To migrate existing shared edits, append `--edits /path/to/private-sqlite-backup` to the prepare command. It reads only from the backup, and importing again preserves edits already in D1.
+   ```sh
+   npm exec -- wrangler d1 migrations apply travel-journal --remote
+   python3 scripts/prepare_worker.py seed --data-dir /path/to/private-trips
+   npm exec -- wrangler d1 execute travel-journal --remote --file var/cloudflare/seed.sql
+   ```
+3. Generate two independent random passcodes, deploy the Worker, and upload the hashed credentials as a Cloudflare secret. Change the two example usernames as desired. The generated `logins.json` is the only plaintext credential copy. Share each passcode privately with its traveler. Keep the file in private storage, and upload only `accounts.json` as the Worker secret. If credentials are missing, the API stays locked.
+   ```sh
+   python3 scripts/prepare_worker.py accounts traveler-one traveler-two
+   npm exec -- wrangler deploy
+   npm exec -- wrangler secret put TRAVEL_ACCOUNTS < var/cloudflare/accounts.json
+   ```
+4. Confirm the Worker URL responds at `/healthz` and an anonymous request to `/api/catalog` returns 401. Use a separate browser profile to verify each account. In GitHub Actions, run **Deploy app shell to GitHub Pages** with the Worker HTTPS origin as the `api_origin` input, or set the `TRAVEL_API_ORIGIN` repository variable and leave the input blank. The default allowed frontend origin is `https://jxiao.github.io`. If using a custom Pages domain, update `TRAVEL_FRONTEND_ORIGIN` in `wrangler.jsonc` before deploying. Use just the origin, without the repository path.
+5. For a backup, export D1 with `npm exec -- wrangler d1 export travel-journal --remote --output /path/to/private-backup.sql`. Keep the export private. Display metadata and bookings by editing your private seed files and re-importing them. Shared moves, additions, and visited flags are separate from the seed data.
+
+[Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 recovery](https://developers.cloudflare.com/d1/reference/time-travel/)
+
+## Optional self-hosted API
 
 Use a fresh public repo created from a clean source export. Keep any existing repository that ever tracked real itinerary data private. Deleting files in a newer commit leaves earlier commits readable.
 
@@ -31,7 +57,7 @@ The API URL is public configuration. The API sends private results with `Cache-C
 
 To inspect the Pages artifact locally, run `python3 scripts/build_pages.py --api-origin https://travel-api.example.com` after building. It writes to a new directory at `dist/pages/`. The public build displays a sign-in screen.
 
-## Deploy the API on Render
+## Optional paid API deployment on Render
 
 The [Render Blueprint](render.yaml) creates a Docker web service on Starter with a 1 GB persistent disk for SQLite. Render provides the public HTTPS address. Caddy runs inside the container and requires authentication for the app and API. The unauthenticated `/healthz` reports only service health.
 

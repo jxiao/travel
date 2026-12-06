@@ -1,0 +1,87 @@
+import { authenticates, parseAccounts } from "./auth.js";
+import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
+
+interface Env {
+  TRAVEL_DB: D1Database;
+  TRAVEL_FRONTEND_ORIGIN: string;
+  TRAVEL_ACCOUNTS?: string;
+  TRAVEL_MAPS_BROWSER_KEY?: string;
+  TRAVEL_MAPS_MAP_ID?: string;
+}
+
+function headersFor(origin: string | null, allowed: string) {
+  const headers = new Headers({
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    Vary: "Origin",
+  });
+  if (origin && origin === allowed) headers.set("Access-Control-Allow-Origin", allowed);
+  return headers;
+}
+
+async function body(request: Request): Promise<Record<string, unknown>> {
+  if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") {
+    throw new ApiError(415, "Send a JSON itinerary update.");
+  }
+  if (request.headers.get("X-Travel-Edit") !== "1") {
+    throw new ApiError(403, "This request must come from the itinerary.");
+  }
+  if (Number(request.headers.get("Content-Length")) > 4096) {
+    throw new ApiError(413, "The itinerary update is too large.");
+  }
+  try {
+    const text = await request.text();
+    if (new TextEncoder().encode(text).length > 4096) throw new ApiError(413, "The itinerary update is too large.");
+    const data: unknown = JSON.parse(text);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    return data as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(400, "Invalid itinerary update.");
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    const origin = request.headers.get("Origin");
+    const headers = headersFor(origin, env.TRAVEL_FRONTEND_ORIGIN);
+    const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
+    if (path === "/healthz" && request.method === "GET") return json({ status: "ok" });
+    if (!path.startsWith("/api/")) return json({ error: "Endpoint not found." }, 404);
+    if (origin && origin !== env.TRAVEL_FRONTEND_ORIGIN) return json({ error: "Origin not allowed." }, 403);
+    if (request.method === "OPTIONS" && origin) {
+      headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Travel-Edit");
+      return new Response(null, { status: 204, headers });
+    }
+    if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
+
+    const accounts = parseAccounts(env.TRAVEL_ACCOUNTS);
+    if (!accounts.length) return json({ error: "Sign-in has not been configured." }, 503);
+    if (!await authenticates(request.headers.get("Authorization"), accounts)) {
+      return json({ error: "The username or password was not accepted." }, 401);
+    }
+
+    try {
+      if (request.method === "GET") {
+        if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
+        if (path === "/api/config") return json({
+          maps: { key: env.TRAVEL_MAPS_BROWSER_KEY ?? "", mapId: env.TRAVEL_MAPS_MAP_ID ?? "" },
+        });
+      }
+      const match = path.match(/^\/api\/(trip|plan)\/([a-z0-9-]+)$/);
+      if (!match) return json({ error: "Endpoint not found." }, 404);
+      const [, resource, id] = match;
+      if (resource === "trip" && request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+      const trip = await loadTrip(env.TRAVEL_DB, id);
+      if (resource === "trip") return json(trip);
+      if (request.method === "POST") await update(env.TRAVEL_DB, trip, await body(request));
+      return json(await snapshot(env.TRAVEL_DB, id));
+    } catch (error) {
+      if (error instanceof ApiError) return json({ error: error.message }, error.status);
+      return json({ error: "The itinerary service is unavailable." }, 503);
+    }
+  },
+} satisfies ExportedHandler<Env>;
