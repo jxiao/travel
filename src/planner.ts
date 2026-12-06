@@ -1,0 +1,427 @@
+import { connectApi, type Api } from "./api.js";
+import {
+  periods, type Amount, type AppConfig, type Booking, type Day, type EditDraft,
+  type LocalTime, type PlanUpdate, type SavePlan, type SharedPlan, type Trip, type ViewTrip,
+} from "./models.js";
+import { scheduleWarnings, tripToday } from "./schedule.js";
+import { dayCity, dayView, itinerary } from "./journey.js";
+import { explore, type ExploreOptions, type ExploreState } from "./explore.js";
+import { $, details, directions, errorMessage, formatDate, link, longDate, node, panel, routeDate, tag } from "./ui.js";
+
+const sections = [
+  ["overview", "Overview", "⌂"], ["days", "Itinerary", "☷"], ["places", "Explore", "◇"],
+  ["bookings", "Bookings", "▤"], ["more", "More", "···"],
+];
+
+function timeLabel(point: LocalTime) {
+  const airportZones: Partial<Record<string, string>> = { "Asia/Tokyo": "Japan time", "America/New_York": "New York time" };
+  const zone = airportZones[point.zone] ?? point.zone;
+  return `${formatDate(point.date)} · ${point.time} ${zone}`;
+}
+
+function formatMoney({ currency, amount }: Amount) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" }).format(amount);
+}
+
+function openTasks(trip: Trip) {
+  return trip.tasks.filter((task) => task.status === "Open");
+}
+
+function overview(trip: Trip, today?: Day) {
+  const section = panel("overview", "Trip overview");
+  section.append(node("p", trip.travelers.join(" & "), "muted"));
+  const actions = node("div", "", "toolbar");
+  if (today) actions.append(link("Open today’s plan", "#day-" + today.date, "primary"));
+  actions.append(link("Browse the itinerary", "#days", today ? "" : "primary"));
+  section.append(actions);
+  if (today) {
+    const todayCard = node("div", "", "notice departure");
+    todayCard.append(node("p", formatDate(today.date, longDate), "eyebrow"), node("strong", today.title),
+      link("See what’s next →", "#day-" + today.date, "action"));
+    section.append(todayCard);
+  }
+
+  const start = trip.days[0];
+  if (start?.date < trip.start) {
+    const reminder = node("aside", "", "notice departure");
+    reminder.append(link(start.title + "", "#day-" + start.date), node("p", formatDate(start.date, longDate)));
+    section.append(reminder);
+  }
+
+  const hotels = trip.bookings.filter((booking) => booking.kind === "Hotel" && booking.status === "Booked");
+  if (hotels.length) {
+    section.append(node("h3", "Where we’re staying"));
+    const route = node("ol", "", "route");
+    for (const stay of hotels) {
+      if (!stay.start || !stay.end) continue;
+      const stop = node("li");
+      const city = stay.city ?? stay.title;
+      const firstDay = trip.days.find(({ date }) => date === stay.start);
+      stop.append(link(city, "#city-" + encodeURIComponent(dayCity(firstDay ?? { city }))),
+        node("span", formatDate(stay.start, routeDate) + " – " + formatDate(stay.end, routeDate)));
+      route.append(stop);
+    }
+    section.append(route);
+  }
+
+  const overviewGrid = node("div", "", "overview-grid");
+  const next = openTasks(trip);
+  if (next.length) {
+    const priorities = node("section", "", "overview-card");
+    priorities.append(node("h3", "What needs a decision"));
+    const list = node("ul", "", "decision-list");
+    for (const task of next.slice(0, 3)) list.append(node("li", task.title));
+    priorities.append(list, link("See all " + next.length + " open items", "#tasks"));
+    overviewGrid.append(priorities);
+  }
+  if (trip.highlights?.length) {
+    const highlights = node("section", "", "overview-card");
+    highlights.append(node("h3", "Trip highlights"));
+    const list = node("ul", "", "highlight-list");
+    for (const highlight of trip.highlights) {
+      const entry = node("li");
+      entry.append(node("span", formatDate(highlight.date, routeDate), "muted"),
+        link(highlight.title, "#day-" + highlight.date));
+      list.append(entry);
+    }
+    highlights.append(list);
+    overviewGrid.append(highlights);
+  }
+  section.append(overviewGrid);
+  const print = node("button", "Print itinerary");
+  print.className = "print-button";
+  print.addEventListener("click", () => window.print());
+  section.append(print);
+  return section;
+}
+
+function card(title: string, status: string) {
+  const item = node("article", "", "card");
+  const header = node("div", "", "card-head");
+  header.append(node("h4", title));
+  if (status) header.append(tag(status));
+  item.append(header);
+  return item;
+}
+
+function copyButton(label: string, value: string) {
+  const button = node("button", label, "action");
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select and copy the text above";
+    }
+  });
+  return button;
+}
+
+function bookingCard(record: Booking) {
+  const item = card(record.title, record.status);
+  item.id = "booking-" + record.id;
+  if (record.start && record.end) {
+    item.append(node("p", `Check-in ${formatDate(record.start)}${record.checkIn ? " at " + record.checkIn : ""} · Checkout ${formatDate(record.end)}${record.checkOut ? " by " + record.checkOut : ""}`));
+  }
+  if (record.departure && record.arrival) item.append(node("p", "Depart " + timeLabel(record.departure)), node("p", "Arrive " + timeLabel(record.arrival)));
+  if (record.date) item.append(node("p", formatDate(record.date)));
+  item.append(node("p", record.payment + " · " + record.flexibility, "muted"), node("p", record.notes));
+  if (record.cancelBy) item.append(node("p", "Free cancellation through " + timeLabel(record.cancelBy), "notice"));
+  const amounts = [record.total, ...(record.payments ?? []), ...(record.receipt ?? []), ...(record.taxes ?? [])].filter((amount) => amount !== undefined);
+  const practical: HTMLElement[] = amounts.map((amount) => node("p", amount.label + " · " + formatMoney(amount)));
+  if (record.confirmation) practical.push(node("p", "Confirmation · " + record.confirmation, "reservation-code"));
+  if (record.details) practical.push(node("p", record.details));
+  if (record.address) practical.push(node("p", record.address));
+  if (record.source) practical.push(node("p", "Source · " + record.source, "muted"));
+  if (record.confirmation) practical.push(copyButton("Copy confirmation", record.confirmation));
+  if (record.address) practical.push(copyButton("Copy address", record.address));
+  if (practical.length) item.append(details("Reservation and payment details", ...practical));
+  if (record.url) item.append(link("Official site or booking management", record.url));
+  if (record.start) item.append(directions(record.address ?? record.title));
+  return item;
+}
+
+function bookings(trip: Trip) {
+  const section = panel("bookings", "Bookings");
+  const active = trip.bookings.filter((record) => record.status === "Booked");
+  const history = trip.bookings.filter((record) => record.status !== "Booked");
+  for (const record of active) section.append(bookingCard(record));
+  const totals = new Map<string, number>();
+  for (const { total } of active) {
+    if (!total) continue;
+    const subtotal = totals.get(total.currency) ?? 0;
+    totals.set(total.currency, subtotal + Math.round(total.amount * 100));
+  }
+  section.append(details("Known booking totals by currency",
+    node("p", "Based on listed booking amounts. Payment, receipt and included tax lines describe those same bookings. Race entry amount, unpriced items and separately payable taxes are outside these totals."),
+    ...[...totals].map(([currency, cents]) => node("p", formatMoney({ currency, amount: cents / 100 })))));
+  const unbooked = trip.activities.filter((item) => item.status === "Needs booking");
+  if (unbooked.length) {
+    section.append(node("h3", "Still to reserve"));
+    for (const item of unbooked) section.append(link(item.title + " · " + formatDate(item.date), "#day-" + item.date, "list-link"));
+  }
+  if (history.length) section.append(details("Cancellation and payment history", ...history.map(bookingCard)));
+  return section;
+}
+
+function tasks(trip: Trip) {
+  const section = panel("tasks", "Checklist");
+  const list = node("ul", "", "checklist");
+  for (const task of trip.tasks) {
+    const item = node("li");
+    item.append(node("h3", task.title), tag(task.status), node("p", task.notes));
+    if (task.deadline) item.append(node("p", "Deadline · " + timeLabel(task.deadline), "notice"));
+    if (task.url) item.append(link("Official information", task.url));
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function references(trip: Trip) {
+  const section = panel("references", "References");
+  const list = node("ul", "", "checklist");
+  for (const ref of trip.references) {
+    const item = node("li");
+    item.append(link(ref.title, ref.url), node("p", ref.notes));
+    if (ref.estimate) item.append(node("p", ref.estimate.label + " · " + formatMoney(ref.estimate), "muted"));
+    if (ref.verifiedOn) item.append(node("p", "Verified " + formatDate(ref.verifiedOn), "muted"));
+    if (ref.day) item.append(link("Related day", "#day-" + ref.day));
+    if (ref.place) {
+      const place = trip.places.find(({ id }) => id === ref.place);
+      if (place) item.append(node("p", "Related place · " + place.title));
+    }
+    for (const stamp of ref.timestamps) item.append(node("p", stamp.time + " · " + stamp.notes));
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function cityView(trip: Trip, name: string) {
+  const section = panel("city", name);
+  const days = trip.days.filter((day) => dayCity(day) === name);
+  if (!days.length) {
+    section.append(node("p", "There are no itinerary days for this city."));
+    return section;
+  }
+  const stays = trip.bookings.filter(({ kind, status, start, end }) => kind === "Hotel" && status === "Booked" &&
+    start && end && days.some(({ date }) => start <= date && date < end));
+  section.append(node("h3", "Stays", "subheading"));
+  for (const stay of stays) {
+    section.append(link(stay.title, "#booking-" + stay.id, "list-link"));
+  }
+  section.append(node("h3", "Days and neighborhoods", "subheading"));
+  const neighborhoods = [...new Set(days.flatMap((day) => day.neighborhoods ?? []))];
+  if (neighborhoods.length) section.append(node("p", neighborhoods.join(" · "), "muted"));
+  for (const day of days) {
+    section.append(link(formatDate(day.date, routeDate) + " · " + day.title, "#day-" + day.date, "list-link"));
+  }
+  section.append(link("Explore saved places in " + name + " →", "#places-city-" + encodeURIComponent(name), "action"));
+  return section;
+}
+
+function decodeRoute(value: string) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
+function more() {
+  const section = panel("more", "Trip resources");
+  section.append(link("Planning checklist →", "#tasks", "list-link"), link("References and research →", "#references", "list-link"));
+  return section;
+}
+
+function mergePlan(trip: Trip, plan: SharedPlan): ViewTrip {
+  const moves = new Map(plan.moves.map((move) => [move.activity, move]));
+  const activities = trip.activities.map((record) => {
+    const changed = moves.get(record.id);
+    return changed && !record.booking && record.status !== "Booked" && record.flexibility !== "Fixed reservation"
+      ? { ...record, date: changed.day, period: changed.period } : record;
+  });
+  for (const addition of plan.additions) {
+    const place = trip.places.find(({ id }) => id === addition.place);
+    if (!place || activities.some((record) => record.place === place.id && !["Optional", "Canceled"].includes(record.status))) continue;
+    activities.push({ id: "saved:" + place.id, date: addition.day, period: addition.period,
+      title: place.title, place: place.id, status: "Planned", flexibility: "Flexible" });
+  }
+  return { ...trip, activities, visited: plan.visited };
+}
+
+function editDialog(trip: Trip, item: EditDraft, save: SavePlan) {
+  const dialog = $("edit-dialog");
+  if (!(dialog instanceof HTMLDialogElement)) throw new Error("Missing itinerary dialog.");
+  const form = dialog.querySelector("form");
+  const date = form?.querySelector<HTMLSelectElement>('[name="date"]');
+  const period = form?.querySelector<HTMLSelectElement>('[name="period"]');
+  const status = $("edit-status");
+  const submit = form?.querySelector<HTMLButtonElement>("[type=submit]");
+  if (!form || !date || !period || !submit) throw new Error("Missing itinerary controls.");
+  $("edit-title").textContent = (item.action === "add" ? "Add " : "Move ") + item.title;
+  date.replaceChildren(...trip.days.map((day) => new Option(formatDate(day.date, longDate) + " · " + day.city, day.date)));
+  date.value = item.date;
+  period.replaceChildren(...periods.map((entry) => new Option(entry, entry)));
+  period.value = item.period;
+  status.textContent = "";
+  submit.textContent = "Save to itinerary";
+  let acknowledged: string | null = null;
+  form.oninput = () => { acknowledged = null; status.textContent = ""; submit.textContent = "Save to itinerary"; };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const target = trip.days.find((day) => day.date === date.value);
+    const selectedPeriod = periods.find((entry) => entry === period.value);
+    if (!target || !selectedPeriod) return;
+    const existing = item.action === "move" ? trip.activities.find(({ id }) => id === item.activity) : undefined;
+    const candidate = existing ?? { title: item.title, status: "Planned" as const };
+    const warnings = scheduleWarnings(trip, target, { ...candidate, period: selectedPeriod });
+    if (warnings.length && acknowledged !== target.date + period.value) {
+      status.textContent = warnings.join(" ");
+      submit.textContent = "Save anyway";
+      acknowledged = target.date + period.value;
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const slot = { day: target.date, period: selectedPeriod };
+      const update: PlanUpdate = item.action === "move"
+        ? { action: "move", activity: item.activity, ...slot }
+        : { action: "add", place: item.place, ...slot };
+      await save(update, false);
+      dialog.close();
+      location.hash = "day-" + target.date;
+      window.dispatchEvent(new Event("travel:update"));
+      $("status").textContent = item.action === "move" ? "Itinerary updated." : "Place added to the itinerary.";
+    } catch (error) {
+      status.textContent = errorMessage(error);
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
+async function config(api: Api): Promise<AppConfig> {
+  try {
+    return await api.request<AppConfig>("config");
+  } catch {
+    return {};
+  }
+}
+
+async function start() {
+  const { api, catalog } = await connectApi();
+  const requested = new URLSearchParams(location.search).get("trip");
+  const id = catalog.trips.find((trip) => trip.id === requested)?.id ?? catalog.default;
+  const [seed, { maps }] = await Promise.all([api.request<Trip>("trip/" + encodeURIComponent(id)), config(api)]);
+  let trip: ViewTrip = { ...seed, visited: [] };
+  let canEdit = false;
+  const exploreState: ExploreState = {};
+  const planPath = "plan/" + encodeURIComponent(id);
+  try {
+    trip = mergePlan(seed, await api.request<SharedPlan>(planPath));
+    canEdit = true;
+  } catch {
+    $("service-status").textContent = "Read-only itinerary · shared updates are unavailable.";
+  }
+  const tzDate = tripToday(trip.timezone);
+  const today = trip.days.find((day) => day.date === tzDate && !day.timezone) ??
+    trip.days.find((day) => day.timezone && day.date === tripToday(day.timezone));
+  const trips = $("trips");
+  if (!(trips instanceof HTMLSelectElement)) throw new Error("Missing trip selector.");
+  trips.replaceChildren(...catalog.trips.map((entry) => new Option(entry.name, entry.id)));
+  trips.value = id;
+  trips.closest("label")?.removeAttribute("hidden");
+  trips.addEventListener("change", () => { location.href = "?trip=" + encodeURIComponent(trips.value); });
+  document.title = trip.name + " · Travel Journal";
+  $("trip-name").textContent = trip.name;
+  $("trip-subtitle").textContent = trip.subtitle;
+  $("trip-title").textContent = trip.name;
+  $("trip-summary").textContent = formatDate(trip.start, routeDate) + " – " + formatDate(trip.end);
+  document.body.dataset.theme = trip.theme ?? "";
+
+  const links = sections.map(([section, label, symbol]) => {
+    const anchor = link("", "#" + section);
+    const icon = node("span", symbol, "nav-icon");
+    icon.setAttribute("aria-hidden", "true");
+    anchor.append(icon, node("span", label));
+    return anchor;
+  });
+  $("sections").replaceChildren(...links);
+
+  async function change(payload: PlanUpdate, render = true) {
+    const result = await api.request<SharedPlan>(planPath, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Travel-Edit": "1" },
+      body: JSON.stringify(payload),
+    });
+    trip = mergePlan(seed, result);
+    if (render) navigate(false, true);
+  }
+
+  function edit(item: EditDraft) {
+    editDialog(trip, item, change);
+  }
+  $("cancel-edit").addEventListener("click", () => {
+    const dialog = $("edit-dialog");
+    if (dialog instanceof HTMLDialogElement) dialog.close();
+  });
+
+  let current: string | undefined;
+  let dayNavigation: ReturnType<typeof itinerary> | undefined;
+  function navigate(scroll: boolean, refresh = false) {
+    const hash = location.hash.slice(1);
+    const section = hash.startsWith("day-") ? "days" : hash.startsWith("booking-") ? "bookings" :
+      hash.startsWith("places-") ? "places" : hash.startsWith("city-") ? "city" : hash || (today ? "days" : "overview");
+    const views = ["overview", "days", "bookings", "places", "tasks", "references", "more", "city"] as const;
+    const active = views.find((view) => view === section) ?? "overview";
+    $("hero").hidden = active !== "overview";
+    for (const anchor of links) {
+      const parent = ["tasks", "references"].includes(active) ? "more" : active === "city" ? "overview" : active;
+      if (anchor.hash === "#" + parent) anchor.setAttribute("aria-current", "page");
+      else anchor.removeAttribute("aria-current");
+    }
+    if (active === "days") {
+      if (!dayNavigation || current !== active || refresh) {
+        dayNavigation = itinerary(trip, today, { maps, edit: canEdit ? edit : undefined });
+        $("content").replaceChildren(dayNavigation.section);
+      }
+      if (hash.startsWith("day-")) dayNavigation.show(hash.slice(4));
+    } else {
+      const options: ExploreOptions = { maps, today, edit: canEdit ? edit : undefined, change: canEdit ? change : undefined };
+      let content;
+      if (active === "places") {
+        const date = hash.startsWith("places-near-") ? hash.slice(12) : null;
+        options.nearbyDay = trip.days.find((day) => day.date === date);
+        if (hash.startsWith("places-city-")) exploreState.city = decodeRoute(hash.slice(12));
+        content = explore(trip, exploreState, options);
+      } else if (active === "city") {
+        content = cityView(trip, decodeRoute(hash.slice(5)));
+      } else {
+        const views = { overview: () => overview(trip, today), bookings: () => bookings(trip), tasks: () => tasks(trip),
+          references: () => references(trip), more };
+        content = views[active]();
+      }
+      $("content").replaceChildren(content);
+    }
+    if (scroll) {
+      if (hash.startsWith("booking-")) document.getElementById(hash)?.scrollIntoView({ block: "start" });
+      else window.scrollTo(0, 0);
+    }
+    current = active;
+  }
+
+  function printView() {
+    const introduction = node("header");
+    introduction.append(node("h1", trip.name + " · " + trip.subtitle),
+      node("p", formatDate(trip.start) + " – " + formatDate(trip.end)), node("p", trip.travelers.join(" & ")));
+    $("print-view").replaceChildren(introduction, ...trip.days.map((day) => dayView(trip, day, { print: true })));
+  }
+  window.addEventListener("beforeprint", printView);
+  window.addEventListener("hashchange", () => navigate(true));
+  window.addEventListener("travel:update", () => navigate(false, true));
+  navigate(Boolean(location.hash));
+  $("status").textContent = "";
+}
+
+start().catch((error) => {
+  console.error(error);
+  $("status").textContent = "The itinerary could not load. Check your connection and reload.";
+});

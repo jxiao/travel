@@ -1,0 +1,4 @@
+{
+  "default": "sample",
+  "trips": [{ "id": "sample", "name": "Sample Weekend" }]
+}

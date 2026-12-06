@@ -1,0 +1,13 @@
+{
+  "name": "travel-journal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/google.maps": "3.58.1",
+    "typescript": "5.9.3"
+  }
+}

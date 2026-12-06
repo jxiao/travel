@@ -1,0 +1,9 @@
+/var/
+__pycache__/
+
+/node_modules/
+/site/assets/
+/dist/
+
+.env
+.env.*

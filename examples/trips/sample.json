@@ -1,0 +1,35 @@
+{
+  "id": "sample",
+  "name": "Sample Weekend",
+  "subtitle": "An example itinerary with fictional details",
+  "start": "2090-06-03",
+  "end": "2090-06-04",
+  "timezone": "Etc/UTC",
+  "travelers": ["Traveler One", "Traveler Two"],
+  "lodging": { "start": "2090-06-03", "end": "2090-06-04" },
+  "days": [
+    { "date": "2090-06-03", "city": "Example City", "title": "Arrive and explore", "nearby": ["sample-garden"] },
+    { "date": "2090-06-04", "city": "Example City", "title": "The waterfront" }
+  ],
+  "activities": [
+    { "id": "sample-arrival", "date": "2090-06-03", "period": "Morning", "title": "Arrive at the station",
+      "status": "Booked", "flexibility": "Fixed reservation", "booking": "sample-rail" },
+    { "id": "sample-market-stop", "date": "2090-06-03", "period": "Afternoon", "title": "Visit the market",
+      "status": "Planned", "flexibility": "Flexible", "place": "sample-market" }
+  ],
+  "bookings": [
+    { "id": "sample-hotel", "title": "Example Inn", "kind": "Hotel", "city": "Example City", "status": "Booked",
+      "flexibility": "Fixed reservation", "payment": "Unknown", "notes": "Fictional booking for testing.",
+      "start": "2090-06-03", "end": "2090-06-04", "confirmation": "EXAMPLE-ONLY" },
+    { "id": "sample-rail", "title": "Example train", "kind": "Train", "date": "2090-06-03", "status": "Booked",
+      "flexibility": "Fixed reservation", "payment": "Unknown", "notes": "Fictional ticket for testing." }
+  ],
+  "places": [
+    { "id": "sample-market", "title": "Public Market", "category": "Food", "neighborhood": "Old Town", "city": "Example City" },
+    { "id": "sample-garden", "title": "City Garden", "category": "Parks", "neighborhood": "Old Town", "city": "Example City" }
+  ],
+  "transport": [],
+  "tasks": [],
+  "references": [],
+  "luggage": []
+}

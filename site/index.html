@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Travel Journal</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="assets/planner.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to the itinerary</a>
+  <header class="top"><div class="wrap bar">
+    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">旅</span><span>Travel Journal<small id="trip-name"></small></span></a>
+    <nav id="sections" aria-label="Trip navigation"></nav>
+    <label class="trip-picker" hidden><span class="visually-hidden">Trip</span><select id="trips"></select></label>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+  </div></header>
+  <main class="wrap">
+    <section id="hero" class="hero" aria-labelledby="trip-title" hidden>
+      <div><p id="trip-subtitle" class="eyebrow"></p><h1 id="trip-title">Travel Journal</h1><p id="trip-summary"></p></div>
+    </section>
+    <section id="sign-in" aria-labelledby="sign-in-title" hidden>
+      <h1 id="sign-in-title">Sign in to Travel Journal</h1>
+      <form method="post">
+        <label for="sign-in-user">Username</label>
+        <input id="sign-in-user" type="text" autocomplete="username" required>
+        <label for="sign-in-password">Password</label>
+        <input id="sign-in-password" type="password" autocomplete="current-password" required>
+        <p id="sign-in-status" role="status"></p>
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+    </section>
+    <p id="service-status"></p>
+    <p id="status" role="status">Loading itinerary…</p>
+    <div id="content" tabindex="-1"></div>
+  </main>
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form>
+      <h2 id="edit-title"></h2>
+      <label>Day<select name="date" aria-label="Day" required></select></label>
+      <label>Time of day<select name="period" aria-label="Time of day" required></select></label>
+      <p id="edit-status" role="status"></p>
+      <div class="stop-actions"><button type="button" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save to itinerary</button></div>
+    </form>
+  </dialog>
+  <div id="print-view"></div>
+</body>
+</html>
