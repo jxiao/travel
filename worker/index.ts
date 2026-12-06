@@ -27,12 +27,12 @@ async function body(request: Request): Promise<Record<string, unknown>> {
   if (request.headers.get("X-Travel-Edit") !== "1") {
     throw new ApiError(403, "This request must come from the itinerary.");
   }
-  if (Number(request.headers.get("Content-Length")) > 4096) {
+  if (Number(request.headers.get("Content-Length")) > 16_384) {
     throw new ApiError(413, "The itinerary update is too large.");
   }
   try {
     const text = await request.text();
-    if (new TextEncoder().encode(text).length > 4096) throw new ApiError(413, "The itinerary update is too large.");
+    if (new TextEncoder().encode(text).length > 16_384) throw new ApiError(413, "The itinerary update is too large.");
     const data: unknown = JSON.parse(text);
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
     return data as Record<string, unknown>;

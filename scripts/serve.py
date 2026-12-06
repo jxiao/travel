@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,6 +11,8 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 DEFAULT_DATA = ROOT / "var" / "trips"
+IDEAS_SCHEMA = ROOT / "worker" / "migrations" / "0002_ideas.sql"
+IDEA_ID = re.compile(r"idea:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 PERIODS = {"Morning", "Afternoon", "Evening"}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS moves (
@@ -35,7 +38,7 @@ class Store:
         self.filename = filename
         filename.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
-            conn.executescript(SCHEMA)
+            conn.executescript(SCHEMA + IDEAS_SCHEMA.read_text())
 
     def connect(self):
         conn = sqlite3.connect(self.filename, timeout=10)
@@ -44,10 +47,17 @@ class Store:
 
     @staticmethod
     def snapshot(conn, trip):
+        ideas = conn.execute(
+            "SELECT id, title, city, notes, address, url, revision, day, period, visited FROM ideas WHERE trip = ? ORDER BY title COLLATE NOCASE, id",
+            (trip,),
+        ).fetchall()
         return {
             "moves": [dict(row) for row in conn.execute("SELECT activity, day, period FROM moves WHERE trip = ?", (trip,))],
-            "additions": [dict(row) for row in conn.execute("SELECT place, day, period FROM additions WHERE trip = ?", (trip,))],
-            "visited": [row["place"] for row in conn.execute("SELECT place FROM visited WHERE trip = ?", (trip,))],
+            "additions": [dict(row) for row in conn.execute("SELECT place, day, period FROM additions WHERE trip = ?", (trip,))]
+                         + [{"place": row["id"], "day": row["day"], "period": row["period"]} for row in ideas if row["day"]],
+            "visited": [row["place"] for row in conn.execute("SELECT place FROM visited WHERE trip = ?", (trip,))]
+                       + [row["id"] for row in ideas if row["visited"]],
+            "ideas": [{key: row[key] for key in ("id", "title", "city", "notes", "address", "url", "revision")} for row in ideas],
         }
 
     def read(self, trip):
@@ -62,9 +72,10 @@ class Store:
         activity = data.get("activity")
         if not isinstance(action, str):
             raise RequestError(400, "Choose an itinerary action.")
+        idea = isinstance(place, str) and IDEA_ID.fullmatch(place)
         places = {record["id"] for record in trip["places"]}
         activities = {record["id"]: record for record in trip["activities"]}
-        if action in {"visit", "add"} and (not isinstance(place, str) or place not in places):
+        if action in {"visit", "add"} and not idea and (not isinstance(place, str) or place not in places):
             raise RequestError(404, "Saved place not found.")
         day, period = data.get("day"), data.get("period")
         if action in {"add", "move"} and (
@@ -74,13 +85,31 @@ class Store:
             raise RequestError(400, "Choose a valid itinerary day and time of day.")
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            if action == "visit":
+            if action == "unschedule" and not idea:
+                if not isinstance(place, str) or place not in places:
+                    raise RequestError(404, "Saved place not found.")
+                conn.execute("DELETE FROM additions WHERE trip = ? AND place = ?", (trip_id, place))
+            elif action in {"save-idea", "delete-idea", "unschedule"}:
+                if not idea:
+                    raise RequestError(400, "Invalid idea. Reopen the form and try again.")
+                self.change_idea(conn, trip_id, place, data)
+            elif action == "visit" and idea:
+                if not isinstance(data.get("visited"), bool):
+                    raise RequestError(400, "Choose a visited status.")
+                if not conn.execute("UPDATE ideas SET visited = ? WHERE trip = ? AND id = ?",
+                                    (data["visited"], trip_id, place)).rowcount:
+                    raise RequestError(404, "Idea not found. Reload the trip to see the latest changes.")
+            elif action == "visit":
                 if data.get("visited") is True:
                     conn.execute("INSERT OR IGNORE INTO visited VALUES (?, ?)", (trip_id, place))
                 elif data.get("visited") is False:
                     conn.execute("DELETE FROM visited WHERE trip = ? AND place = ?", (trip_id, place))
                 else:
                     raise RequestError(400, "Choose a visited status.")
+            elif action == "add" and idea:
+                if not conn.execute("UPDATE ideas SET day = ?, period = ? WHERE trip = ? AND id = ? AND day IS NULL",
+                                    (day, period, trip_id, place)).rowcount:
+                    raise RequestError(409, "This idea changed or was scheduled. Reload the trip to see the latest changes.")
             elif action == "add":
                 scheduled = any(record.get("place") == place and record["status"] not in {"Canceled", "Optional"}
                                 for record in trip["activities"])
@@ -97,15 +126,76 @@ class Store:
                                     ON CONFLICT(trip, activity) DO UPDATE SET day = excluded.day, period = excluded.period""",
                                  (trip_id, activity, day, period))
                 elif isinstance(activity, str) and activity.startswith("saved:"):
-                    result = conn.execute("UPDATE additions SET day = ?, period = ? WHERE trip = ? AND place = ?",
-                                          (day, period, trip_id, activity.removeprefix("saved:")))
-                    if not result.rowcount:
-                        raise RequestError(404, "Activity not found.")
+                    saved_place = activity.removeprefix("saved:")
+                    if IDEA_ID.fullmatch(saved_place):
+                        result = conn.execute("UPDATE ideas SET day = ?, period = ? WHERE trip = ? AND id = ? AND day IS NOT NULL",
+                                              (day, period, trip_id, saved_place))
+                        if not result.rowcount:
+                            raise RequestError(409, "This idea is no longer on the itinerary. Reload the trip to see the latest changes.")
+                    else:
+                        result = conn.execute("UPDATE additions SET day = ?, period = ? WHERE trip = ? AND place = ?",
+                                              (day, period, trip_id, saved_place))
+                        if not result.rowcount:
+                            raise RequestError(404, "Activity not found.")
                 else:
                     raise RequestError(404, "Activity not found.")
             else:
                 raise RequestError(400, "Unknown itinerary action.")
             return self.snapshot(conn, trip_id)
+
+
+    @staticmethod
+    def change_idea(conn, trip, place, data):
+        action = data["action"]
+        if action == "unschedule":
+            if not conn.execute("UPDATE ideas SET day = NULL, period = NULL WHERE trip = ? AND id = ?",
+                                (trip, place)).rowcount:
+                raise RequestError(404, "Idea not found. Reload the trip to see the latest changes.")
+            return
+        revision = data.get("revision")
+        if type(revision) is not int or not 0 <= revision <= 2**53 - 1:
+            raise RequestError(400, "Invalid idea. Reopen the form and try again.")
+        if action == "delete-idea":
+            result = conn.execute("DELETE FROM ideas WHERE trip = ? AND id = ? AND revision = ? AND day IS NULL",
+                                  (trip, place, revision))
+            if not result.rowcount and conn.execute("SELECT 1 FROM ideas WHERE trip = ? AND id = ?", (trip, place)).fetchone():
+                raise RequestError(409, "This idea changed or was scheduled. Reload the trip and try again.")
+            return
+
+        def text(field, maximum, label):
+            value = data.get(field)
+            if not isinstance(value, str) or len(value.strip().encode("utf-16-le", errors="surrogatepass")) > maximum * 2:
+                raise RequestError(400, f"{label} must be {maximum} characters or fewer.")
+            if "\x00" in value:
+                raise RequestError(400, f"{label} contains an invalid character.")
+            return value.strip()
+
+        title = text("title", 120, "Name")
+        city = text("city", 80, "City or area")
+        notes = text("notes", 500, "Notes")
+        address = text("address", 240, "Address")
+        url = text("url", 500, "Link")
+        if not title:
+            raise RequestError(400, "Enter a name for this idea.")
+        if url:
+            try:
+                parsed = urlsplit(url)
+                if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                    raise ValueError
+            except ValueError:
+                raise RequestError(400, "Enter an HTTPS link or leave the link blank.") from None
+        if revision == 0:
+            result = conn.execute("INSERT OR IGNORE INTO ideas (trip, id, title, city, notes, address, url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                  (trip, place, title, city, notes, address, url))
+        else:
+            result = conn.execute("UPDATE ideas SET title = ?, city = ?, notes = ?, address = ?, url = ?, revision = revision + 1"
+                                  " WHERE trip = ? AND id = ? AND revision = ?",
+                                  (title, city, notes, address, url, trip, place, revision))
+        if not result.rowcount:
+            current = conn.execute("SELECT revision, title, city, notes, address, url FROM ideas WHERE trip = ? AND id = ?",
+                                   (trip, place)).fetchone()
+            if not current or tuple(current) != (revision + 1, title, city, notes, address, url):
+                raise RequestError(409, "This idea changed. Reload the trip before editing again.")
 
 
 def load_catalog(data_dir):
@@ -162,7 +252,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise RequestError(415, "Send a JSON itinerary update.")
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 4096:
+                if not 0 < size <= 16384:
                     raise ValueError
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):

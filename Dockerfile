@@ -14,6 +14,7 @@ WORKDIR /app
 COPY --from=reverse-proxy /usr/bin/caddy /usr/local/bin/caddy
 COPY --from=frontend /build/site ./site/
 COPY scripts/serve.py scripts/validate.py ./scripts/
+COPY worker/migrations/0002_ideas.sql ./worker/migrations/
 COPY deploy/Caddyfile deploy/render-start.sh ./deploy/
 EXPOSE 10000
 CMD ["bash", "deploy/render-start.sh"]

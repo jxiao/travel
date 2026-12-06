@@ -39,6 +39,37 @@ class SharedPlanTests(unittest.TestCase):
                 "action": "add", "place": "sample-market", "day": "2090-06-04", "period": "Afternoon",
             })
 
+    def test_idea_lifecycle_and_conflicting_edits(self):
+        idea_id = "idea:15dde702-c24f-493d-894f-12058d656414"
+        idea = {"action": "save-idea", "place": idea_id, "revision": 0, "title": "A café", "city": "",
+                "notes": "If there is time", "address": "Example Lane", "url": "https://example.org"}
+        initial = self.store.change(self.trip, idea)
+        self.assertEqual(self.store.change(self.trip, idea), initial)
+        self.assertEqual(initial["additions"], [])
+        self.assertEqual(Store(self.path).read("sample")["ideas"][0]["title"], "A café")
+
+        update = {**idea, "revision": 1, "title": "A different café"}
+        final = self.store.change(self.trip, update)
+        self.assertEqual(self.store.change(self.trip, update), final)
+        with self.assertRaisesRegex(RequestError, "This idea changed"):
+            self.store.change(self.trip, {**update, "title": "An old edit"})
+
+        self.store.change(self.trip, {"action": "add", "place": idea_id, "day": "2090-06-03", "period": "Morning"})
+        with self.assertRaisesRegex(RequestError, "changed or was scheduled"):
+            self.store.change(self.trip, {"action": "delete-idea", "place": idea_id, "revision": 2})
+        self.store.change(self.trip, {"action": "move", "activity": "saved:" + idea_id,
+                                      "day": "2090-06-04", "period": "Afternoon"})
+        visited = self.store.change(self.trip, {"action": "visit", "place": idea_id, "visited": True})
+        self.assertEqual(visited["additions"], [{"place": idea_id, "day": "2090-06-04", "period": "Afternoon"}])
+        self.assertEqual(visited["visited"], [idea_id])
+
+        unscheduled = self.store.change(self.trip, {"action": "unschedule", "place": idea_id})
+        self.assertEqual(unscheduled["additions"], [])
+        self.assertEqual(unscheduled["ideas"], final["ideas"])
+        deleted = self.store.change(self.trip, {"action": "delete-idea", "place": idea_id, "revision": 2})
+        self.assertEqual(deleted["ideas"], [])
+        self.assertEqual(deleted["visited"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

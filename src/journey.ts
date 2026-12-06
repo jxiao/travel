@@ -1,6 +1,6 @@
 import { periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type TravelMode, type Trip } from "./models.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
-import { details, directions, formatDate, link, longDate, node, panel, routeDate } from "./ui.js";
+import { details, directions, formatDate, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 import { routePanel, type RouteStop } from "./maps.js";
 
 export const fixed = (plan: Activity) => Boolean(plan.booking) || plan.status === "Booked" || plan.flexibility === "Fixed reservation";
@@ -114,6 +114,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   const ending = hotel && hotelStop(hotel, "finish", hotel.id === start?.id ? "Back tonight" : "Check in tonight");
   const starting = start && hotelStop(start, "start", "Start from");
   const leg = trip.transport.find(({ id }) => id === day.transport);
+  const next = print ? null : upcoming(trip, day, ordered);
 
   const head = node("header", "", "day-heading");
   head.append(node("p", formatDate(day.date, longDate) + "  /  " + day.city, "eyebrow"),
@@ -136,6 +137,21 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   }
   head.append(facts);
   section.append(head);
+  if (next) {
+    const nextCard = node("aside", "", "day-next");
+    const nextText = node("div");
+    nextText.append(node("p", "Next up · " + (next.time ?? next.period), "eyebrow"), node("strong", next.title));
+    nextCard.append(nextText);
+    const destination = queryFor(next);
+    if (destination) nextCard.append(directions(destination));
+    section.append(nextCard);
+  }
+  if (!print && trip.timezone === "Asia/Tokyo") {
+    const quick = node("div", "", "day-quick-actions");
+    quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
+    quick.append(link("Saved options", "#places-options-" + day.date, "action"));
+    section.append(quick);
+  }
   const luggage = trip.luggage.find((item) => item.date === day.date);
   if (luggage) section.append(details("Luggage · " + luggage.title, node("p", luggage.notes)));
   for (const warning of scheduleWarnings(trip, day)) section.append(node("p", warning, "notice"));
@@ -157,7 +173,6 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   if (leg && leg.status !== "Booked") timeline.append(transportRow(leg.title, leg.destination, leg.origin, leg.mode, leg.notes));
   let previous = starting?.query;
   let predecessor = starting?.id;
-  const next = upcoming(trip, day, ordered);
   let number = 0;
   let route: ReturnType<typeof routePanel> | undefined;
   for (const plan of ordered) {
@@ -192,13 +207,15 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
       predecessor = plan.id;
     }
     if (plan.booking) actions.append(link("Booking details", "#booking-" + plan.booking, "action"));
+    if (!print && place?.id.startsWith("idea:") && place.url) actions.append(savedPlaceLink(place.url));
     if (!print && !fixed(plan) && edit) {
       const move = node("button", "Move", "action");
+      move.setAttribute("aria-label", "Move " + plan.title);
       move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
       actions.append(move);
     }
     if (actions.childElementCount) item.append(actions);
-    if (place && !print) item.append(details("Place details", placeInfo(place, trip)));
+    if (place && !print && !place.id.startsWith("idea:")) item.append(details("Place details", placeInfo(place, trip)));
     timeline.append(item);
     timelineRows.set(plan.id, item);
   }
@@ -288,7 +305,7 @@ export function itinerary(trip: Trip, today: Day | undefined, options: DayOption
   const next = node("button", "→", "day-arrow");
   next.setAttribute("aria-label", "Next day");
   controls.append(prev, select, next);
-  if (today) controls.append(link("Today", "#day-" + today.date, "action"));
+  if (today) controls.append(link("Today", "#day-" + today.date, "action today-shortcut"));
   const body = node("div");
   section.append(controls, body);
   let activeDate: string | undefined;

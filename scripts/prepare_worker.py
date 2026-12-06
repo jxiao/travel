@@ -61,12 +61,14 @@ def seed(args):
             "visited": ("trip", "place"),
         }
         with sqlite3.connect(args.edits.resolve().as_uri() + "?mode=ro", uri=True) as database:
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ideas'").fetchone():
+                tables["ideas"] = ("trip", "id", "title", "city", "notes", "address", "url", "revision", "day", "period", "visited")
             for table, columns in tables.items():
                 fields = ", ".join(columns)
                 for row in database.execute(f"SELECT {fields} FROM {table}"):
                     if row[0] not in trips:
                         raise ValueError("The SQLite backup contains edits for a trip missing from the import.")
-                    values = ", ".join(sql(value) for value in row)
+                    values = ", ".join("NULL" if value is None else str(value) if type(value) is int else sql(value) for value in row)
                     statements.append(f"INSERT OR IGNORE INTO {table} ({fields}) VALUES ({values});")
 
     if any(len(statement.encode("utf-8")) >= 100_000 for statement in statements):

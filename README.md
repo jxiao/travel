@@ -69,7 +69,8 @@ The [Render Blueprint](render.yaml) creates a Docker web service on Starter with
 ## Maintain a trip
 
 - Add a trip to the private catalog at `trips.json` and create the matching JSON file. Use [the fictional examples](examples/trips/) as a starting point and retain stable IDs so existing edits continue to work.
-- Use **Move** and **Add to a day** for flexible plans. The API protects fixed bookings and rejects duplicate additions. Shared edits appear on reload for both travelers.
+- Use **Explore → Save an idea** to keep a place or activity without choosing a date. Both travelers can edit it. Use **Add to a day**, **Move**, or **Take off this day** as plans change. The API protects fixed bookings and rejects duplicate additions.
+- Use **Find food** from a Japan itinerary day to view its area on Tabelog. Ratings come from Tabelog's live listings. You can save a restaurant name and listing link as an idea.
 - Update the private seed files for booking details, checklist items and references. Validate the files and back up the seed directory and SQLite database separately.
 - Use **Print itinerary** for an offline copy. The website does not cache private records for offline use.
 

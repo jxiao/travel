@@ -38,6 +38,13 @@ export function directions(destination: string, origin?: string, mode?: TravelMo
   return link(label, "https://www.google.com/maps/dir/?" + params, "action");
 }
 
+export function savedPlaceLink(url: string) {
+  const host = URL.parse(url)?.hostname;
+  const label = host === "tabelog.com" || host === "www.tabelog.com" ? "Tabelog listing" :
+    host === "maps.app.goo.gl" || host === "maps.google.com" ? "Open map" : "Open link";
+  return link(label, url, "action");
+}
+
 export function details(label: string, ...children: (Node | string)[]) {
   const element = node("details");
   element.append(node("summary", label), ...children);

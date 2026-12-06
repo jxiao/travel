@@ -11,6 +11,9 @@
 !scripts/
 !scripts/serve.py
 !scripts/validate.py
+!worker/
+!worker/migrations/
+!worker/migrations/0002_ideas.sql
 !deploy/
 !deploy/Caddyfile
 !deploy/render-start.sh

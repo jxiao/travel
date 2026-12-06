@@ -1,7 +1,8 @@
 import type { Day, Edit, MapConfig, Place, SavePlan, ViewTrip } from "./models.js";
-import { nearbyPlaces, placeInfo, scheduled } from "./journey.js";
+import type { EditIdea } from "./ideas.js";
+import { dayCity, nearbyPlaces, placeInfo, scheduled } from "./journey.js";
 import { routePanel, type RouteStop } from "./maps.js";
-import { details, directions, errorMessage, formatDate, link, node, panel, routeDate } from "./ui.js";
+import { details, directions, errorMessage, formatDate, link, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 
 const placeFilters = ["city", "neighborhood", "category"] as const;
 type PlaceFilter = (typeof placeFilters)[number];
@@ -11,6 +12,8 @@ export type ExploreState = Partial<Record<Filter, string>> & {
   search?: string;
   nearby?: boolean;
   mode?: "list" | "map";
+  filtersOpen?: boolean;
+  recentPlace?: string;
 };
 
 export interface ExploreOptions {
@@ -19,10 +22,21 @@ export interface ExploreOptions {
   maps?: MapConfig;
   edit?: Edit;
   change?: SavePlan;
+  editIdea?: EditIdea;
 }
 
-export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today, maps, edit, change }: ExploreOptions) {
-  const section = panel("places", "Saved places");
+export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today, maps, edit, change, editIdea }: ExploreOptions) {
+  const section = panel("places");
+  const head = node("div", "", "explore-heading");
+  head.append(node("h2", "Saved places", "section-title"));
+  if (editIdea) {
+    const add = node("button", "Save an idea", "primary");
+    add.id = "add-idea";
+    add.addEventListener("click", () => editIdea({ city: state.city || (nearbyDay ? dayCity(nearbyDay) : "") }));
+    head.append(add);
+  }
+  section.append(head);
+  const ideas = new Map(trip.ideas?.map((idea) => [idea.id, idea]));
   const day = nearbyDay ?? today;
   const nearby = nearbyPlaces(trip, day);
   const controls = node("div", "", "explore-filters");
@@ -31,12 +45,13 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
   search.placeholder = "Search saved places";
   search.setAttribute("aria-label", "Search saved places");
   search.value = state.search ?? "";
-  controls.append(search);
   const filterBy = (key: Filter, title: string, options: string[]) => {
     const label = node("label", title);
     const select = node("select");
+    const current = state[key];
+    if (current && !options.includes(current)) options = [...options, current];
     select.append(new Option("All " + title.toLowerCase(), ""), ...options.map((option) => new Option(option, option)));
-    select.value = state[key] ?? "";
+    select.value = current ?? "";
     label.append(select);
     controls.append(label);
     select.addEventListener("change", () => { state[key] = select.value; render(); });
@@ -52,23 +67,48 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
   const nearbyFilter = node("label", "", "nearby-toggle");
   const proximity = node("input");
   proximity.type = "checkbox";
-  proximity.checked = Boolean(nearbyDay || state.nearby);
+  proximity.checked = state.nearby ?? Boolean(nearbyDay);
   proximity.disabled = !day;
   nearbyFilter.append(proximity, day ? "Near the plan for " + formatDate(day.date, routeDate) : "Nearby filter available from an itinerary day");
   controls.append(nearbyFilter);
   proximity.addEventListener("change", () => { state.nearby = proximity.checked; render(); });
   search.addEventListener("input", () => { state.search = search.value; render(); });
 
-  const switcher = node("div", "", "view-switch explore-switch");
-  const listButton = node("button", "List");
-  const mapButton = node("button", "Map & directions");
-  switcher.append(listButton, mapButton);
+  const viewControls = node("div", "", "explore-view-controls");
+  const quick = node("div", "", "view-switch");
+  const all = node("button", "All saved");
+  const unscheduled = node("button", "Unscheduled");
+  quick.append(all, unscheduled);
+  const chooseStatus = (status: string) => {
+    inputs.status.value = status;
+    state.status = status;
+    render();
+  };
+  all.addEventListener("click", () => chooseStatus(""));
+  unscheduled.addEventListener("click", () => chooseStatus("Unscheduled"));
+  const mapButton = node("button", "Map");
   const results = node("p", "", "muted");
   results.setAttribute("aria-live", "polite");
   const body = node("div");
-  section.append(controls, switcher, results, body);
-  listButton.addEventListener("click", () => { state.mode = "list"; render(); });
-  mapButton.addEventListener("click", () => { state.mode = "map"; render(); });
+  viewControls.append(quick, mapButton);
+  const advanced = details("Filters", controls);
+  advanced.open = Boolean(state.filtersOpen || state.city || nearbyDay);
+  advanced.addEventListener("toggle", () => { state.filtersOpen = advanced.open; });
+  const reset = node("button", "Clear filters", "action");
+  reset.addEventListener("click", () => {
+    for (const key of [...placeFilters, "status"] as const) {
+      inputs[key].value = "";
+      state[key] = "";
+    }
+    state.nearby = proximity.checked = false;
+    render();
+  });
+  controls.append(reset);
+  section.append(search, viewControls, advanced, results, body);
+  mapButton.addEventListener("click", () => {
+    state.mode = state.mode === "map" ? "list" : "map";
+    render();
+  });
 
   function render() {
     const query = search.value.trim().toLowerCase();
@@ -85,25 +125,33 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
     });
     results.textContent = visible.length + (visible.length === 1 ? " saved place" : " saved places");
     const map = state.mode === "map";
-    listButton.setAttribute("aria-pressed", String(!map));
+    all.setAttribute("aria-pressed", String(!inputs.status.value));
+    unscheduled.setAttribute("aria-pressed", String(inputs.status.value === "Unscheduled"));
+    advanced.querySelector("summary")!.textContent = placeFilters.some((key) => inputs[key].value) || proximity.checked ||
+      Boolean(inputs.status.value && inputs.status.value !== "Unscheduled") ? "Filters · active" : "Filters";
     mapButton.setAttribute("aria-pressed", String(map));
     body.replaceChildren();
     if (!visible.length) {
-      body.append(node("p", "No saved places match. Clear a filter or try a different search.", "notice"));
+      const searching = query || placeFilters.some((key) => inputs[key].value) || proximity.checked;
+      body.append(node("p", searching ? "No saved places match. Try a different search or clear the filters." :
+        inputs.status.value === "Unscheduled" ? "Nothing unscheduled yet." : "No saved places to show.", "empty-state"));
+      if (inputs.city.value && !query && inputs.status.value === "Unscheduled") {
+        body.append(link("See all unscheduled places", "#places-ideas", "action"));
+      }
       return;
     }
     if (map) {
-      body.append(routePanel({
-        stops: visible.flatMap((place): RouteStop[] => {
-          const query = place.address ?? place.map;
-          return query ? [{ id: place.id, number: "○", kind: "optional", title: place.title, query, pin: place.pin }] : [];
-        }),
-        nearby: [], config: maps, onSelect: () => {},
-      }).section);
+      const stops = visible.flatMap((place): RouteStop[] => {
+        const query = place.address ?? place.map;
+        return query ? [{ id: place.id, number: "○", kind: "optional", title: place.title, query, pin: place.pin }] : [];
+      });
+      if (stops.length) body.append(routePanel({ stops, nearby: [], config: maps, onSelect: () => {} }).section);
+      if (stops.length !== visible.length) body.append(node("p", "Turn off Map to see ideas without a location.", "muted"));
       return;
     }
     const groups = new Map<string, Place[]>();
-    for (const place of visible) {
+    const order = (place: Place) => place.id === state.recentPlace ? 0 : ideas.has(place.id) ? 1 : 2;
+    for (const place of visible.sort((a, b) => order(a) - order(b))) {
       const city = place.city ?? "Other places";
       const group = groups.get(city);
       if (group) group.push(place);
@@ -116,21 +164,36 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
         const plans = trip.activities.filter((plan) => plan.place === place.id && scheduled(plan));
         const visited = trip.visited.includes(place.id);
         const item = node("article", "", "place-list-item");
+        const idea = ideas.get(place.id);
+        if (idea) {
+          item.id = "idea-" + place.id;
+          item.tabIndex = -1;
+        }
         const label = [place.neighborhood, place.category, place.priority, visited ? "Visited" : ""].filter(Boolean).join(" · ");
-        item.append(node("p", label, "eyebrow"), node("h4", place.title));
+        if (label) item.append(node("p", label, "eyebrow"));
+        item.append(node("h4", place.title));
         if (place.notes) item.append(node("p", place.notes, "muted"));
         const actions = node("div", "", "stop-actions");
         const query = place.address ?? place.map;
         if (query) actions.append(directions(query));
+        if (idea?.url) actions.append(savedPlaceLink(idea.url));
         for (const plan of plans) actions.append(link("On " + formatDate(plan.date, routeDate), "#day-" + plan.date, "action"));
         if (edit && !plans.length) {
           const add = node("button", "Add to a day", "action");
+          add.setAttribute("aria-label", "Add " + place.title + " to a day");
           add.addEventListener("click", () => edit({ action: "add", place: place.id,
-            date: day?.date ?? trip.start, title: place.title, period: "Afternoon" }));
+            date: idea ? nearbyDay?.date ?? "" : day?.date ?? trip.start, title: place.title, period: "Afternoon" }));
           actions.append(add);
         }
-        if (change) {
+        if (editIdea && idea) {
+          const changeIdea = node("button", "Edit", "action");
+          changeIdea.setAttribute("aria-label", "Edit " + place.title);
+          changeIdea.addEventListener("click", () => editIdea(idea));
+          actions.append(changeIdea);
+        }
+        if (change && (!idea || plans.length > 0 || visited)) {
           const mark = node("button", visited ? "Undo visited" : "Mark visited", "action");
+          mark.setAttribute("aria-label", (visited ? "Undo visited for " : "Mark visited: ") + place.title);
           mark.addEventListener("click", async () => {
             mark.disabled = true;
             try {
@@ -142,7 +205,8 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, today,
           });
           actions.append(mark);
         }
-        item.append(actions, details("Place details", placeInfo(place, trip)));
+        if (actions.childElementCount) item.append(actions);
+        if (!idea) item.append(details("Place details", placeInfo(place, trip)));
         group.append(item);
       }
       body.append(group);

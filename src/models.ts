@@ -112,6 +112,19 @@ export interface Place extends RecordWithId {
   pin?: boolean;
 }
 
+export interface IdeaDetails {
+  title: string;
+  city: string;
+  notes: string;
+  url: string;
+  address: string;
+}
+
+export interface Idea extends IdeaDetails {
+  id: string;
+  revision: number;
+}
+
 interface Task extends RecordWithId {
   notes: string;
   status: string;
@@ -171,12 +184,16 @@ export interface SharedPlan {
   moves: (TimeSlot & { activity: string })[];
   additions: (TimeSlot & { place: string })[];
   visited: string[];
+  ideas?: Idea[];
 }
 
-export type ViewTrip = Trip & Pick<SharedPlan, "visited">;
+export type ViewTrip = Trip & Pick<SharedPlan, "visited" | "ideas">;
 
 type EditTarget = { action: "add"; place: string } | { action: "move"; activity: string };
 export type EditDraft = EditTarget & Titled & Dated & { period: Period };
 export type Edit = (draft: EditDraft) => void;
-export type PlanUpdate = (EditTarget & TimeSlot) | { action: "visit"; place: string; visited: boolean };
+export type PlanUpdate = (EditTarget & TimeSlot) | { action: "visit"; place: string; visited: boolean }
+  | ({ action: "save-idea"; place: string; revision: number } & IdeaDetails)
+  | { action: "delete-idea"; place: string; revision: number }
+  | { action: "unschedule"; place: string };
 export type SavePlan = (update: PlanUpdate, render?: boolean) => Promise<void>;

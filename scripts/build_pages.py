@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILES = ("index.html", "styles.css", "fuji.webp")
-MODULES = ("api", "explore", "journey", "maps", "models", "planner", "schedule", "ui")
+MODULES = ("api", "explore", "ideas", "journey", "maps", "models", "planner", "restaurants", "schedule", "ui")
 
 
 def main():
