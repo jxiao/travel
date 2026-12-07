@@ -41,6 +41,9 @@ button.action { display: inline-flex; align-items: center; background: transpare
 .bar, .toolbar, .card-head, .stop-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
 .bar, .card-head { justify-content: space-between; }
 .bar { min-height: 72px; }
+.header-actions { display: flex; align-items: center; gap: 6px; }
+.header-actions:not(:has(button:not([hidden]))) { display: none; }
+#open-chat { background: var(--wash); border-color: transparent; color: var(--accent); font-weight: 650; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 1.18rem; line-height: 1.1; text-decoration: none; }
 .brand small { display: block; font: .7rem system-ui, sans-serif; color: var(--muted); margin-top: 4px; }
 .brand-mark { height: 34px; width: 34px; display: grid; place-items: center; color: #fff; background: var(--accent); border-radius: 50%; }
@@ -174,7 +177,7 @@ dialog h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
   main.wrap { padding-block: 17px 96px; }
   #sections {
     position: fixed; inset: auto 0 0; z-index: 8;
-    display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0;
     background: var(--paper); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
   }
   #sections a { flex-direction: column; justify-content: center; gap: 3px; min-height: 57px; padding: 4px 0; border: 0; font-size: .75rem; }
@@ -312,3 +315,16 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .chat-answer p { white-space: pre-wrap; }
 .chat-sources { margin-block: 8px; padding-inline-start: 19px; }
 .chat-proposal { margin-top: 10px; padding: 10px; border-radius: 6px; background: var(--wash); display: grid; gap: 8px; justify-items: start; }
+.trip-group { background: var(--paper); }
+.trip-group > summary { min-height: 44px; padding-block: 10px; }
+.trip-group > .panel { padding-bottom: 10px; }
+#trip > #overview { margin-top: 26px; }
+#trip-chat-dialog { width: min(650px, calc(100% - 24px)); max-height: calc(100dvh - 26px); overflow-y: auto; }
+#trip-chat-dialog .chat-close { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.route-stop { flex-wrap: wrap; }
+.route-unpinned { flex-basis: 100%; padding-left: 36px; color: var(--muted); font-size: .75rem; }
+@media (max-width: 390px) {
+  .top .bar { gap: 5px 8px; }
+  .brand { font-size: 1.05rem; gap: 7px; }
+  .header-actions button { padding-inline: 8px; }
+}

@@ -9,6 +9,8 @@ interface Landmark {
 }
 
 const landmarks: Landmark[] = [
+  { match: /\bkikanbo\s+kanda(?:\s+honten)?\b/i, coordinates: [35.693706, 139.772414] },
+  { match: /\ball day place shibuya\b/i, coordinates: [35.661448, 139.703109] },
   { match: /sensō-ji|senso-ji|nakamise/i, coordinates: [35.71472, 139.79675],
     photo: ["sensoji", "Akonnchiroll", "CC0", "Sensoji_2023.jpg"] },
   { match: /meiji (?:jingu|shrine)/i, coordinates: [35.67611, 139.69917],

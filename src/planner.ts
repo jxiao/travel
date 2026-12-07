@@ -13,8 +13,7 @@ import { stopThumbnail } from "./locations.js";
 import { $, details, directions, errorMessage, formatDate, formatTime, icon, link, longDate, node, panel, routeDate, tag } from "./ui.js";
 
 const sections = [
-  ["overview", "Overview", "home"], ["days", "Itinerary", "calendar"], ["places", "Explore", "compass"],
-  ["bookings", "Bookings", "ticket"], ["more", "More", "more"],
+  ["days", "Itinerary", "calendar"], ["places", "Explore", "compass"], ["trip", "Trip", "ticket"],
 ] as const;
 
 function timeLabel(point: LocalTime) {
@@ -31,25 +30,9 @@ function openTasks(trip: Trip) {
   return trip.tasks.filter((task) => task.status === "Open");
 }
 
-function overview(trip: ViewTrip, today?: Day, editIdea?: EditIdea, chatAvailable = false) {
+function overview(trip: ViewTrip) {
   const section = panel("overview", "Trip overview");
   section.append(node("p", trip.travelers.join(" & "), "muted"));
-  const actions = node("div", "", "toolbar");
-  if (today) actions.append(link("Open today’s plan", "#day-" + today.date, "primary"));
-  if (!today) actions.append(link("Browse itinerary", "#days", "primary"));
-  if (editIdea) {
-    const add = node("button", "Save an idea");
-    add.addEventListener("click", () => editIdea());
-    actions.append(add);
-  }
-  if (chatAvailable) actions.append(link("Ask Travel Journal", "#chat", "action"));
-  section.append(actions);
-  if (today) {
-    const todayCard = node("div", "", "notice departure");
-    todayCard.append(node("p", formatDate(today.date, longDate), "eyebrow"), node("strong", today.title),
-      link("See what’s next →", "#day-" + today.date, "action"));
-    section.append(todayCard);
-  }
 
   const start = trip.days[0];
   if (start?.date < trip.start) {
@@ -90,15 +73,6 @@ function overview(trip: ViewTrip, today?: Day, editIdea?: EditIdea, chatAvailabl
     }
     ideas.append(link(pending.length ? "View unscheduled ideas" : "Explore saved places", pending.length ? "#places-ideas" : "#places"));
     overviewGrid.append(ideas);
-  }
-  const next = openTasks(trip);
-  if (next.length) {
-    const priorities = node("section", "", "overview-card");
-    priorities.append(node("h3", "What needs a decision"));
-    const list = node("ul", "", "decision-list");
-    for (const task of next.slice(0, 3)) list.append(node("li", task.title));
-    priorities.append(list, link("See all " + next.length + " open items", "#tasks"));
-    overviewGrid.append(priorities);
   }
   if (trip.highlights?.length) {
     const highlights = node("section", "", "overview-card");
@@ -283,16 +257,6 @@ function cityView(trip: Trip, name: string) {
 
 function decodeRoute(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
-}
-
-function more() {
-  const section = panel("more", "Trip resources");
-  const print = node("button", "Print or save as PDF");
-  print.addEventListener("click", () => window.print());
-  section.append(link("Planning checklist", "#tasks", "list-link"), link("References and research", "#references", "list-link"),
-    link("Ask Travel Journal", "#chat", "list-link"),
-    print, node("p", "Save a copy before traveling to keep your itinerary and addresses handy offline.", "muted"));
-  return section;
 }
 
 function mergePlan(trip: Trip, plan: SharedPlan): ViewTrip {
@@ -491,6 +455,7 @@ async function start() {
 
   const links = sections.map(([section, label, glyph]) => {
     const anchor = link("", "#" + section);
+    anchor.dataset.section = section;
     anchor.append(icon(glyph), node("span", label));
     return anchor;
   });
@@ -519,7 +484,15 @@ async function start() {
     method: "POST", headers: { "Content-Type": "application/json", "X-Travel-Edit": "1" },
     body: JSON.stringify({ messages }),
   });
-  let chatSection: HTMLElement | undefined;
+  const chatDialog = $("trip-chat-dialog") as HTMLDialogElement;
+  function openChat() {
+    const container = $("trip-chat-content");
+    if (!container.firstElementChild) container.append(tripChat(chat, ask, (payload) => change(payload)));
+    if (!chatDialog.open) chatDialog.showModal();
+  }
+  const chatButton = $("open-chat");
+  chatButton.hidden = false;
+  chatButton.addEventListener("click", openChat);
 
   const editIdea: EditIdea = (draft = {}, context = {}) => {
     ideaDialog(trip, draft, context, change, ({ id: place, created, scheduled: addedToDay }) => {
@@ -556,67 +529,97 @@ async function start() {
   });
 
   let current: string | undefined;
+  let pageHash = "";
+  let selectedDay = today?.date;
   let dayNavigation: ReturnType<typeof itinerary> | undefined;
+  const openTripSections = new Set<string>();
+  chatDialog.addEventListener("close", () => {
+    if (location.hash === "#chat") history.replaceState(null, "", "#" + (pageHash || "days"));
+  });
+
+  function tripWorkspace(hash: string) {
+    const view = panel("trip", "Trip details");
+    const groups = [
+      ["bookings", "Bookings", () => bookings(trip)],
+      ["tasks", "Planning checklist", () => tasks(trip, canEdit ? change : undefined)],
+      ["references", "References and research", () => references(trip)],
+    ] as const;
+    for (const [id, title, render] of groups) {
+      const content = render();
+      content.querySelector(":scope > h2")?.remove();
+      const group = details(title, content);
+      group.classList.add("trip-group");
+      const requested = hash === id || (id === "bookings" && hash.startsWith("booking-"));
+      group.open = requested || openTripSections.has(id);
+      group.addEventListener("toggle", () => {
+        if (group.open) openTripSections.add(id);
+        else openTripSections.delete(id);
+      });
+      view.append(group);
+    }
+    if (hash.startsWith("city-")) view.append(cityView(trip, decodeRoute(hash.slice(5))));
+    else view.append(overview(trip));
+    return view;
+  }
+
   function navigate(scroll: boolean, refresh = false) {
-    const hash = location.hash.slice(1);
-    const section = hash.startsWith("day-") ? "days" : hash.startsWith("booking-") ? "bookings" :
-      hash.startsWith("places-") || hash.startsWith("idea-") ? "places" : hash.startsWith("city-") ? "city" : hash || (today ? "days" : "overview");
-    const views = ["overview", "days", "bookings", "places", "tasks", "references", "more", "city", "chat"] as const;
-    const active = views.find((view) => view === section) ?? "overview";
-    $("hero").hidden = active !== "overview";
+    const requested = location.hash.slice(1);
+    if (requested === "chat" && current && !refresh) {
+      openChat();
+      return;
+    }
+    const hash = requested === "chat" ? pageHash : requested;
+    pageHash = hash;
+    const active = hash === "places" || hash.startsWith("places-") || hash.startsWith("idea-") ? "places" :
+      !hash || hash === "days" || hash.startsWith("day-") ? "days" : "trip";
+    $("hero").hidden = active !== "trip" || !["trip", "overview", "more"].includes(hash);
     for (const anchor of links) {
-      const parent = ["tasks", "references", "chat"].includes(active) ? "more" : active === "city" ? "overview" : active;
-      if (anchor.hash === "#" + parent) anchor.setAttribute("aria-current", "page");
+      if (anchor.dataset.section === active) anchor.setAttribute("aria-current", "page");
       else anchor.removeAttribute("aria-current");
     }
+    const content = $("content");
     if (active === "days") {
+      if (hash.startsWith("day-")) {
+        const date = hash.slice(4);
+        if (trip.days.some((entry) => entry.date === date)) selectedDay = date;
+      }
       if (!dayNavigation || current !== active || refresh) {
         dayNavigation = itinerary(trip, today, { maps, edit: canEdit ? edit : undefined, editIdea: trip.ideas && canEdit ? editIdea : undefined });
-        $("content").replaceChildren(dayNavigation.section);
+        content.replaceChildren(dayNavigation.section);
       }
-      if (hash.startsWith("day-")) dayNavigation.show(hash.slice(4));
-    } else {
+      if (selectedDay) dayNavigation.show(selectedDay);
+      links[0].href = selectedDay ? "#day-" + selectedDay : "#days";
+    } else if (active === "places") {
       const ideaEditor = trip.ideas && canEdit ? editIdea : undefined;
-      const options: ExploreOptions = { maps, today, edit: canEdit ? edit : undefined,
-        change: canEdit ? change : undefined, editIdea: ideaEditor };
-      let content;
-      if (active === "places") {
-        const restaurantRoute = hash === "places-restaurants" || hash.startsWith("places-restaurants-");
-        const date = /^places-(?:restaurants|near|options)-(\d{4}-\d{2}-\d{2})$/.exec(hash)?.[1];
-        const fromDay = trip.days.find((entry) => entry.date === date);
-        const back = fromDay && link("Back to " + formatDate(fromDay.date, routeDate), "#day-" + fromDay.date, "action day-return");
-        const tabs = node("nav", "", "explore-nav");
-        tabs.setAttribute("aria-label", "Explore");
-        const savedTab = link("Places", "#places");
-        const restaurantTab = link("Food", "#places-restaurants");
-        (restaurantRoute ? restaurantTab : savedTab).setAttribute("aria-current", "page");
-        tabs.append(savedTab, restaurantTab);
-        if (restaurantRoute) {
-          content = restaurants(fromDay ?? today, ideaEditor);
-        } else {
-          options.fromDay = fromDay;
-          options.nearbyDay = hash.startsWith("places-near-") ? fromDay : undefined;
-          if (scroll) {
-            const optionDay = hash.startsWith("places-options-") ? fromDay : undefined;
-            exploreState.city = optionDay ? dayCity(optionDay) : hash.startsWith("places-city-") ? decodeRoute(hash.slice(12)) : "";
-            exploreState.status = hash === "places-ideas" || optionDay ? "Unscheduled" : "";
-            Object.assign(exploreState, { search: "", neighborhood: "", category: "", nearby: Boolean(options.nearbyDay),
-              mode: "list", filtersOpen: false });
-          }
-          content = explore(trip, exploreState, options);
-        }
-        $("content").replaceChildren(tabs);
-        if (back) $("content").append(back);
-      } else if (active === "city") {
-        content = cityView(trip, decodeRoute(hash.slice(5)));
+      const restaurantRoute = hash === "places-restaurants" || hash.startsWith("places-restaurants-");
+      const date = /^places-(?:restaurants|near|options)-(\d{4}-\d{2}-\d{2})$/.exec(hash)?.[1];
+      const fromDay = trip.days.find((entry) => entry.date === date);
+      const back = fromDay && link("Back to " + formatDate(fromDay.date, routeDate), "#day-" + fromDay.date, "action day-return");
+      const tabs = node("nav", "", "explore-nav");
+      tabs.setAttribute("aria-label", "Explore");
+      const savedTab = link("Places", "#places");
+      const restaurantTab = link("Food", "#places-restaurants");
+      (restaurantRoute ? restaurantTab : savedTab).setAttribute("aria-current", "page");
+      tabs.append(savedTab, restaurantTab);
+      content.replaceChildren(tabs);
+      if (back) content.append(back);
+      if (restaurantRoute) {
+        content.append(restaurants(fromDay ?? today, ideaEditor));
       } else {
-        const views = { overview: () => overview(trip, today, ideaEditor, chat), bookings: () => bookings(trip),
-          tasks: () => tasks(trip, canEdit ? change : undefined), references: () => references(trip), more,
-          chat: () => chatSection ??= tripChat(chat, ask, change) };
-        content = views[active]();
+        const nearbyDay = hash.startsWith("places-near-") ? fromDay : undefined;
+        if (scroll) {
+          const optionDay = hash.startsWith("places-options-") ? fromDay : undefined;
+          exploreState.city = optionDay ? dayCity(optionDay) : hash.startsWith("places-city-") ? decodeRoute(hash.slice(12)) : "";
+          exploreState.status = hash === "places-ideas" || optionDay ? "Unscheduled" : "";
+          Object.assign(exploreState, { search: "", neighborhood: "", category: "", nearby: Boolean(nearbyDay),
+            mode: "list", filtersOpen: false });
+        }
+        const options: ExploreOptions = { maps, today, fromDay, nearbyDay, edit: canEdit ? edit : undefined,
+          change: canEdit ? change : undefined, editIdea: ideaEditor };
+        content.append(explore(trip, exploreState, options));
       }
-      if (active === "places") $("content").append(content);
-      else $("content").replaceChildren(content);
+    } else {
+      content.replaceChildren(tripWorkspace(hash));
     }
     if (scroll) {
       if (hash.startsWith("booking-")) document.getElementById(hash)?.scrollIntoView({ block: "start" });
@@ -624,6 +627,8 @@ async function start() {
       else window.scrollTo(0, 0);
     }
     current = active;
+    if (requested === "chat") openChat();
+    else if (scroll && chatDialog.open) chatDialog.close();
   }
 
   function printView() {
@@ -652,6 +657,7 @@ async function start() {
     if (document.hidden || pendingWrites || document.querySelector("dialog[open]")) return;
     const currentDay = todayOnTrip();
     if (currentDay?.date !== today?.date) {
+      if (!pageHash || pageHash === "days") selectedDay = currentDay?.date;
       today = currentDay;
       navigate(false, true);
     }

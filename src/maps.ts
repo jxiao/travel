@@ -101,7 +101,7 @@ function previewMap(entries: RouteStop[], onSelect: (id: string) => void, area?:
     frame.append(pin);
   });
   frame.append(link("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", "map-credit"));
-  return frame;
+  return { frame, pinned: new Set(located.map(({ stop }) => stop.id)) };
 }
 
 async function loadMaps(config: MapConfig) {
@@ -210,6 +210,13 @@ export function routePanel({ stops, nearby, config, onSelect, onShow, area }: Ro
     select(active);
   }
 
+  function markPinCoverage(pinned: Set<string>) {
+    for (const [id, button] of buttons) {
+      button.querySelector(".route-unpinned")?.remove();
+      if (!pinned.has(id)) button.append(node("span", "Directions only", "route-unpinned"));
+    }
+  }
+
   async function draw() {
     if (!loaded || !config) return;
     const version = ++generation;
@@ -251,6 +258,7 @@ export function routePanel({ stops, nearby, config, onSelect, onShow, area }: Ro
     status.textContent = resolved.length === entries().length
       ? "Select a pin to see its stop. Use Directions for live routing."
       : "Some stops are available in the list only. Use Directions for live routing.";
+    markPinCoverage(new Set(resolved.map(({ stop }) => stop.id)));
     select(active);
   }
 
@@ -259,9 +267,17 @@ export function routePanel({ stops, nearby, config, onSelect, onShow, area }: Ro
   function drawPreview() {
     if (!previewVisible || loaded) return;
     const preview = previewMap(entries(), (id) => { select(id); onSelect(id); }, area);
-    simple.replaceChildren(...(preview ? [preview] : []));
-    if (preview?.querySelector("button")) status.textContent = "Pins show known stops. The line shows stop order.";
-    else status.textContent = "Open a stop in Google Maps for live directions.";
+    simple.replaceChildren(...(preview ? [preview.frame] : []));
+    const pinned = preview?.pinned ?? new Set<string>();
+    markPinCoverage(pinned);
+    const planned = entries().filter(({ kind }) => kind === "planned");
+    const count = planned.filter(({ id }) => pinned.has(id)).length;
+    if (planned.length) {
+      status.textContent = `${count} of ${planned.length} itinerary ${planned.length === 1 ? "stop" : "stops"} pinned.`;
+      if (count > 1) status.textContent += " The line shows stop order.";
+    } else {
+      status.textContent = "Open a stop in Google Maps for live directions.";
+    }
     select(active);
   }
   if (typeof IntersectionObserver !== "undefined") {

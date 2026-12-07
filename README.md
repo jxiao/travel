@@ -51,7 +51,7 @@ Use a fresh public repo created from a clean source export. Keep any existing re
 2. Run Caddy 2.8+ with [deploy/Caddyfile](deploy/Caddyfile). Set `TRAVEL_HOST` to the private API hostname and pass the same `TRAVEL_FRONTEND_ORIGIN` to Caddy. The upstream defaults to loopback port 3000. Set `TRAVEL_USER_ONE`, `TRAVEL_USER_TWO`, `TRAVEL_HASH_ONE`, and `TRAVEL_HASH_TWO` using the host's secret settings. Generate independent bcrypt hashes with the interactive `caddy hash-password` command. Expose Caddy over HTTPS and keep the Python listener on loopback.
 3. Confirm unauthenticated GETs for `/api/catalog`, `/api/trip/<id>`, and `/api/plan/<id>` return 401. Then sign in through both accounts and confirm shared changes. The CORS preflight returns no trip data. Authentication applies to the actual API requests.
 4. In the new public repo, select **GitHub Actions** under **Settings → Pages**. Add the Actions repository variable `TRAVEL_API_ORIGIN` with the backend HTTPS origin, such as `https://travel-api.example.com`. Run **Deploy app shell to GitHub Pages**. The workflow packages an explicit list of browser assets and the API origin. It includes zero itinerary files, databases, password hashes or account credentials.
-5. Send each traveler the Pages URL and their own API credentials through a secure channel. They sign in on the site. The browser keeps authorization in memory for the page session, and a reload requires signing in again. Neither traveler needs a GitHub account.
+5. Send each traveler the Pages URL and their own API credentials through a secure channel. The browser keeps a short-lived session token for the tab, so refreshing keeps the traveler signed in for up to 12 hours. Signing out revokes it. Neither traveler needs a GitHub account.
 
 The API URL is public configuration. The API sends private results with `Cache-Control: private, no-store` and permits browser access from the configured frontend origin. The credentials, trip data, and database belong only on the API host. Avoid placing a GitHub Pages site's source or output directory next to sensitive files.
 
@@ -71,13 +71,13 @@ The [Render Blueprint](render.yaml) creates a Docker web service on Starter with
 - Add a trip to the private catalog at `trips.json` and create the matching JSON file. Use [the fictional examples](examples/trips/) as a starting point and retain stable IDs so existing edits continue to work.
 - Use **Add a stop** from an itinerary day to add something on the spot. Use **Explore → Save an idea** to keep a place or activity without choosing a date. Both travelers can edit it. Use **Add to a day**, **Move**, or **Take off this day** as plans change. The API protects fixed bookings and rejects duplicate additions.
 - Use **Find food** from a Japan itinerary day to view its area on Tabelog. Ratings come from Tabelog's live listings. You can save a restaurant name and listing link as an idea.
-- Use **More → Planning checklist** to complete or reopen shared tasks, and **Change plan** on a flexible stop to make it optional or flag it as a priority. **Review this day** shows the resulting schedule and, when the stops have known coordinates, can suggest a shorter order to compare in Maps.
+- Use **Trip → Planning checklist** to complete or reopen shared tasks, and **Change plan** on a flexible stop to make it optional or flag it as a priority. **Review this day** shows the resulting schedule and, when the stops have known coordinates, can suggest a shorter order to compare in Maps.
 - Update the private seed files for booking details, checklist items and references. Validate the files and back up the seed directory and SQLite database separately.
-- Use **More → Print or save as PDF** for an offline copy with itinerary addresses. The website does not cache private records for offline use.
+- Use **Trip → Print itinerary** for an offline copy with itinerary addresses. The website does not cache private records for offline use.
 
 ### Enable trip chat
 
-On the Cloudflare Worker, store `OPENAI_API_KEY` as a Worker secret with `wrangler secret put OPENAI_API_KEY --name travel-journal-api`. OpenAI API usage is billed to the key's project. The optional `TRAVEL_OPENAI_MODEL` variable overrides the default `gpt-5-mini`. **More → Ask Travel Journal** then uses the Responses API with web search. The request omits booking codes, prices, and traveler names from the app-supplied context. The app shows a proposed edit before the traveler applies it. The local Python backend leaves chat disabled.
+On the Cloudflare Worker, store `OPENAI_API_KEY` as a Worker secret with `wrangler secret put OPENAI_API_KEY --name travel-journal-api`. OpenAI API usage is billed to the key's project. The optional `TRAVEL_OPENAI_MODEL` variable overrides the default `gpt-5-mini`. The **Ask** button opens trip chat over the current page and uses the Responses API with web search. The request omits booking codes, prices, and traveler names from the app-supplied context. The app shows a proposed edit before the traveler applies it. The local Python backend leaves chat disabled.
 
 ## Optional maps
 

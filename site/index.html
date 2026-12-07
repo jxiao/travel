@@ -11,10 +11,13 @@
 <body>
   <a class="skip" href="#content">Skip to the itinerary</a>
   <header class="top"><div class="wrap bar">
-    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">旅</span><span>Travel Journal<small id="trip-name"></small></span></a>
+    <a class="brand" href="#days"><span class="brand-mark" aria-hidden="true">旅</span><span>Travel Journal<small id="trip-name"></small></span></a>
     <nav id="sections" aria-label="Trip navigation"></nav>
     <label class="trip-picker" hidden><span class="visually-hidden">Trip</span><select id="trips"></select></label>
-    <button id="sign-out" type="button" hidden>Sign out</button>
+    <div class="header-actions">
+      <button id="open-chat" type="button" aria-haspopup="dialog" hidden>Ask</button>
+      <button id="sign-out" type="button" hidden>Sign out</button>
+    </div>
   </div></header>
   <main class="wrap">
     <section id="hero" class="hero" aria-labelledby="trip-title" hidden>
@@ -36,6 +39,10 @@
     <p id="plan-status" class="visually-hidden" role="status"></p>
     <div id="content" tabindex="-1"></div>
   </main>
+  <dialog id="trip-chat-dialog" aria-label="Ask Travel Journal">
+    <form method="dialog" class="chat-close"><button>Close chat</button></form>
+    <div id="trip-chat-content"></div>
+  </dialog>
   <dialog id="edit-dialog" aria-labelledby="edit-title">
     <form>
       <h2 id="edit-title"></h2>

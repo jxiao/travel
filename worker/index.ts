@@ -1,4 +1,4 @@
-import { authenticates, parseAccounts } from "./auth.js";
+import { authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
 import { answerTripQuestion } from "./chat.js";
 
@@ -63,11 +63,25 @@ export default {
 
     const accounts = parseAccounts(env.TRAVEL_ACCOUNTS);
     if (!accounts.length) return json({ error: "Sign-in has not been configured." }, 503);
-    if (!await authenticates(request.headers.get("Authorization"), accounts)) {
-      return json({ error: "The username or password was not accepted." }, 401);
-    }
-
     try {
+      const authorization = request.headers.get("Authorization");
+      if (path === "/api/session" || path === "/api/session/logout") {
+        if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+        if (request.headers.get("X-Travel-Edit") !== "1") return json({ error: "Request not allowed." }, 403);
+        if (path === "/api/session") {
+          const account = await authenticatePassword(authorization, accounts);
+          if (!account) return json({ error: "The username or password was not accepted." }, 401);
+          const catalog = await loadCatalog(env.TRAVEL_DB);
+          const session = await createSession(env.TRAVEL_DB, account);
+          return json({ ...session, catalog });
+        }
+        const hash = await authenticateSession(env.TRAVEL_DB, authorization, accounts);
+        if (hash) await env.TRAVEL_DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
+        return json({ ok: true });
+      }
+      if (!await authenticateSession(env.TRAVEL_DB, authorization, accounts) && !await authenticatePassword(authorization, accounts)) {
+        return json({ error: "Sign in to view this trip." }, 401);
+      }
       if (request.method === "GET") {
         if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
         if (path === "/api/config") return json({
