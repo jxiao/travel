@@ -57,6 +57,8 @@ export interface Activity extends RecordWithId, Dated {
   durationEstimate?: string;
   offsite?: boolean;
   alternativeTo?: string;
+  madeOptional?: boolean;
+  priority?: boolean;
 }
 
 export interface Booking extends RecordWithId, Partial<DateRange> {
@@ -173,6 +175,7 @@ export interface MapConfig {
 
 export interface AppConfig {
   maps?: MapConfig;
+  chat?: boolean;
 }
 
 interface TimeSlot {
@@ -185,15 +188,30 @@ export interface SharedPlan {
   additions: (TimeSlot & { place: string })[];
   visited: string[];
   ideas?: Idea[];
+  checklist?: { task: string; done: boolean }[];
+  activityPreferences?: { activity: string; optional: boolean; priority: boolean }[];
 }
 
-export type ViewTrip = Trip & Pick<SharedPlan, "visited" | "ideas">;
+export type ViewTrip = Trip & Pick<SharedPlan, "visited" | "ideas" | "checklist" | "activityPreferences">;
 
 type EditTarget = { action: "add"; place: string } | { action: "move"; activity: string };
 export type EditDraft = EditTarget & Titled & Dated & { period: Period };
 export type Edit = (draft: EditDraft) => void;
 export type PlanUpdate = (EditTarget & TimeSlot) | { action: "visit"; place: string; visited: boolean }
-  | ({ action: "save-idea"; place: string; revision: number } & IdeaDetails)
+  | ({ action: "save-idea"; place: string; revision: number; slot?: TimeSlot } & IdeaDetails)
   | { action: "delete-idea"; place: string; revision: number }
+  | { action: "set-task"; task: string; done: boolean }
+  | { action: "activity-preference"; activity: string; preference: "optional" | "priority"; enabled: boolean }
   | { action: "unschedule"; place: string };
 export type SavePlan = (update: PlanUpdate, render?: boolean) => Promise<void>;
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatReply {
+  message: string;
+  sources: { url: string; title: string }[];
+  proposal?: { update: PlanUpdate; summary: string };
+}

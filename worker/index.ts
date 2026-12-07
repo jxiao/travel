@@ -1,5 +1,6 @@
 import { authenticates, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
+import { answerTripQuestion } from "./chat.js";
 
 interface Env {
   TRAVEL_DB: D1Database;
@@ -7,6 +8,8 @@ interface Env {
   TRAVEL_ACCOUNTS?: string;
   TRAVEL_MAPS_BROWSER_KEY?: string;
   TRAVEL_MAPS_MAP_ID?: string;
+  OPENAI_API_KEY?: string;
+  TRAVEL_OPENAI_MODEL?: string;
 }
 
 function headersFor(origin: string | null, allowed: string) {
@@ -69,14 +72,22 @@ export default {
         if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
         if (path === "/api/config") return json({
           maps: { key: env.TRAVEL_MAPS_BROWSER_KEY ?? "", mapId: env.TRAVEL_MAPS_MAP_ID ?? "" },
+          chat: Boolean(env.OPENAI_API_KEY),
         });
       }
-      const match = path.match(/^\/api\/(trip|plan)\/([a-z0-9-]+)$/);
+      const match = path.match(/^\/api\/(trip|plan|chat)\/([a-z0-9-]+)$/);
       if (!match) return json({ error: "Endpoint not found." }, 404);
       const [, resource, id] = match;
       if (resource === "trip" && request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+      if (resource === "chat" && request.method !== "POST") return json({ error: "Method not allowed." }, 405);
       const trip = await loadTrip(env.TRAVEL_DB, id);
       if (resource === "trip") return json(trip);
+      if (resource === "chat") {
+        if (!env.OPENAI_API_KEY) return json({ error: "Trip chat hasn’t been configured." }, 503);
+        const data = await body(request);
+        return json(await answerTripQuestion(env.OPENAI_API_KEY, env.TRAVEL_OPENAI_MODEL ?? "gpt-5-mini", trip,
+          await snapshot(env.TRAVEL_DB, id), data.messages));
+      }
       if (request.method === "POST") await update(env.TRAVEL_DB, trip, await body(request));
       return json(await snapshot(env.TRAVEL_DB, id));
     } catch (error) {

@@ -63,6 +63,10 @@ def seed(args):
         with sqlite3.connect(args.edits.resolve().as_uri() + "?mode=ro", uri=True) as database:
             if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ideas'").fetchone():
                 tables["ideas"] = ("trip", "id", "title", "city", "notes", "address", "url", "revision", "day", "period", "visited")
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_states'").fetchone():
+                tables["task_states"] = ("trip", "task", "done")
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity_preferences'").fetchone():
+                tables["activity_preferences"] = ("trip", "activity", "optional", "priority")
             for table, columns in tables.items():
                 fields = ", ".join(columns)
                 for row in database.execute(f"SELECT {fields} FROM {table}"):

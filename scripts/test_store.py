@@ -70,6 +70,18 @@ class SharedPlanTests(unittest.TestCase):
         self.assertEqual(deleted["ideas"], [])
         self.assertEqual(deleted["visited"], [])
 
+    def test_create_stop_and_schedule_it_atomically(self):
+        place = "idea:608458eb-5a3c-452b-a4d2-2b0dac10db13"
+        draft = {"action": "save-idea", "place": place, "revision": 0, "title": "Coffee after lunch",
+                 "city": "", "notes": "", "address": "", "url": ""}
+        with self.assertRaisesRegex(RequestError, "valid itinerary day"):
+            self.store.change(self.trip, {**draft, "slot": {"day": "2100-06-03", "period": "Afternoon"}})
+        self.assertEqual(self.store.read("sample")["ideas"], [])
+        slot = {"day": "2090-06-03", "period": "Afternoon"}
+        scheduled = self.store.change(self.trip, {**draft, "slot": slot})
+        self.assertEqual(scheduled["additions"], [{"place": place, **slot}])
+        self.assertEqual(self.store.change(self.trip, {**draft, "slot": slot}), scheduled)
+
 
 if __name__ == "__main__":
     unittest.main()

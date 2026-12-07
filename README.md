@@ -69,10 +69,15 @@ The [Render Blueprint](render.yaml) creates a Docker web service on Starter with
 ## Maintain a trip
 
 - Add a trip to the private catalog at `trips.json` and create the matching JSON file. Use [the fictional examples](examples/trips/) as a starting point and retain stable IDs so existing edits continue to work.
-- Use **Explore → Save an idea** to keep a place or activity without choosing a date. Both travelers can edit it. Use **Add to a day**, **Move**, or **Take off this day** as plans change. The API protects fixed bookings and rejects duplicate additions.
+- Use **Add a stop** from an itinerary day to add something on the spot. Use **Explore → Save an idea** to keep a place or activity without choosing a date. Both travelers can edit it. Use **Add to a day**, **Move**, or **Take off this day** as plans change. The API protects fixed bookings and rejects duplicate additions.
 - Use **Find food** from a Japan itinerary day to view its area on Tabelog. Ratings come from Tabelog's live listings. You can save a restaurant name and listing link as an idea.
+- Use **More → Planning checklist** to complete or reopen shared tasks, and **Change plan** on a flexible stop to make it optional or flag it as a priority. **Review this day** shows the resulting schedule and, when the stops have known coordinates, can suggest a shorter order to compare in Maps.
 - Update the private seed files for booking details, checklist items and references. Validate the files and back up the seed directory and SQLite database separately.
-- Use **Print itinerary** for an offline copy. The website does not cache private records for offline use.
+- Use **More → Print or save as PDF** for an offline copy with itinerary addresses. The website does not cache private records for offline use.
+
+### Enable trip chat
+
+On the Cloudflare Worker, store `OPENAI_API_KEY` as a Worker secret with `wrangler secret put OPENAI_API_KEY --name travel-journal-api`. OpenAI API usage is billed to the key's project. The optional `TRAVEL_OPENAI_MODEL` variable overrides the default `gpt-5-mini`. **More → Ask Travel Journal** then uses the Responses API with web search. The request omits booking codes, prices, and traveler names from the app-supplied context. The app shows a proposed edit before the traveler applies it. The local Python backend leaves chat disabled.
 
 ## Optional maps
 

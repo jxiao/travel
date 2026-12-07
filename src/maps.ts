@@ -1,5 +1,6 @@
 import type { MapConfig } from "./models.js";
-import { directions, node } from "./ui.js";
+import { locationCoordinates } from "./locations.js";
+import { directions, link, node } from "./ui.js";
 
 declare global {
   interface Window {
@@ -28,11 +29,80 @@ interface RouteOptions {
   config?: MapConfig;
   onSelect: (id: string) => void;
   onShow?: (id: string) => void;
+  area?: string;
 }
 
 let libraries: Promise<Libraries> | undefined;
 let geocoder: google.maps.Geocoder | undefined;
 const coordinates = new Map<string, Promise<google.maps.LatLng | null>>();
+
+const areaCenters = new Map<string, [number, number]>([
+  ["Tokyo", [35.6812, 139.7671]], ["Hakone", [35.2375, 139.0425]], ["Kyoto", [35.0116, 135.7681]],
+  ["Osaka", [34.6937, 135.5023]], ["Nara", [34.685, 135.85]],
+]);
+
+function previewMap(entries: RouteStop[], onSelect: (id: string) => void, area?: string) {
+  const located = entries.flatMap((stop) => {
+    const coordinate = stop.pin !== false && locationCoordinates(stop.query);
+    return coordinate ? [{ stop, coordinate }] : [];
+  });
+  const center = area ? areaCenters.get(area) : undefined;
+  if (!located.length && !center) return null;
+  const width = 600;
+  const height = 390;
+  const tile = 256;
+  const positions = located.length ? located.map(({ coordinate }) => coordinate) : [center!];
+  const points = positions.map(([lat, lng]) => {
+    const sin = Math.sin(lat * Math.PI / 180);
+    return [(lng + 180) / 360, 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)];
+  });
+  const bounds = [0, 1].map((axis) => {
+    const values = points.map((point) => point[axis]);
+    return [Math.min(...values), Math.max(...values)];
+  });
+  const span = Math.max((bounds[0][1] - bounds[0][0]) * tile / (width - 105),
+    (bounds[1][1] - bounds[1][0]) * tile / (height - 100));
+  const zoom = located.length ? Math.max(3, Math.min(15, Math.floor(-Math.log2(span)))) : 12;
+  const scale = tile * 2 ** zoom;
+  const left = (bounds[0][0] + bounds[0][1]) * scale / 2 - width / 2;
+  const top = (bounds[1][0] + bounds[1][1]) * scale / 2 - height / 2;
+  const frame = node("div", "", "preview-map");
+  frame.setAttribute("aria-label", located.length ? "Map of located stops" : "Map of " + area);
+  for (let row = Math.floor(top / tile); row < Math.ceil((top + height) / tile); row++) {
+    for (let column = Math.floor(left / tile); column < Math.ceil((left + width) / tile); column++) {
+      const image = node("img");
+      image.src = `https://tile.openstreetmap.org/${zoom}/${column}/${row}.png`;
+      image.alt = "";
+      image.referrerPolicy = "strict-origin-when-cross-origin";
+      image.addEventListener("error", () => image.remove(), { once: true });
+      image.style.cssText = `left:${(column * tile - left) / width * 100}%;top:${(row * tile - top) / height * 100}%;width:${tile / width * 100}%;height:${tile / height * 100}%`;
+      frame.append(image);
+    }
+  }
+  const projected = points.map(([x, y]) => [x * scale - left, y * scale - top]);
+  const namespace = "http://www.w3.org/2000/svg";
+  const line = document.createElementNS(namespace, "svg");
+  line.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  line.setAttribute("preserveAspectRatio", "none");
+  line.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(namespace, "polyline");
+  path.setAttribute("points", projected.filter((_, i) => located[i] && located[i].stop.kind !== "optional").map((point) => point.join(",")).join(" "));
+  line.append(path);
+  frame.append(line);
+  located.forEach(({ stop }, i) => {
+    const [x, y] = projected[i];
+    const pin = node("button", stop.number, "map-pin " + stop.kind);
+    pin.type = "button";
+    pin.setAttribute("aria-label", stop.title);
+    pin.dataset.stop = stop.id;
+    pin.style.left = x / width * 100 + "%";
+    pin.style.top = y / height * 100 + "%";
+    pin.addEventListener("click", () => onSelect(stop.id));
+    frame.append(pin);
+  });
+  frame.append(link("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", "map-credit"));
+  return frame;
+}
 
 async function loadMaps(config: MapConfig) {
   if (!libraries) {
@@ -78,7 +148,7 @@ function locate(query: string, Geocoder: typeof google.maps.Geocoder) {
   return lookup;
 }
 
-export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOptions) {
+export function routePanel({ stops, nearby, config, onSelect, onShow, area }: RouteOptions) {
   const section = node("aside", "", "route-panel");
   const title = node("h3", "Places on this day");
   const status = node("p", "", "route-status");
@@ -89,10 +159,11 @@ export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOpt
   filter.append(showNearby, " Include nearby saved places");
   filter.hidden = !nearby.length;
   const canvas = node("div", "", "map-canvas");
+  const simple = node("div");
   canvas.hidden = true;
   const selected = node("div", "", "map-selection");
   selected.hidden = true;
-  section.append(title, status, canvas, selected, filter, list);
+  section.append(title, status, simple, canvas, selected, filter, list);
   let map: google.maps.Map | undefined;
   let active: string | undefined;
   let markers: { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLSpanElement; stop: RouteStop }[] = [];
@@ -117,6 +188,9 @@ export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOpt
     for (const { marker, pin, stop } of markers) {
       pin.classList.toggle("selected", stop.id === id);
       marker.zIndex = stop.id === id ? 10 : null;
+    }
+    for (const pin of simple.querySelectorAll<HTMLElement>("button[data-stop]")) {
+      pin.setAttribute("aria-pressed", String(pin.dataset.stop === id));
     }
   }
 
@@ -181,6 +255,24 @@ export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOpt
   }
 
   status.textContent = "Open a stop in Google Maps for live directions.";
+  let previewVisible = false;
+  function drawPreview() {
+    if (!previewVisible || loaded) return;
+    const preview = previewMap(entries(), (id) => { select(id); onSelect(id); }, area);
+    simple.replaceChildren(...(preview ? [preview] : []));
+    if (preview?.querySelector("button")) status.textContent = "Pins show known stops. The line shows stop order.";
+    else status.textContent = "Open a stop in Google Maps for live directions.";
+    select(active);
+  }
+  if (typeof IntersectionObserver !== "undefined") {
+    const observer = new IntersectionObserver((records) => {
+      if (!records.some((record) => record.isIntersecting)) return;
+      previewVisible = true;
+      observer.disconnect();
+      drawPreview();
+    });
+    observer.observe(section);
+  }
   if (config?.key && config?.mapId && (stops.length || nearby.length)) {
     const open = node("button", "Load Google map", "subtle");
     section.insertBefore(open, canvas);
@@ -190,6 +282,7 @@ export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOpt
       try {
         loaded = await loadMaps(config);
         await draw();
+        if (!canvas.hidden) simple.replaceChildren();
         open.hidden = true;
       } catch {
         status.textContent = "The map is unavailable. Directions are still available below.";
@@ -197,7 +290,7 @@ export function routePanel({ stops, nearby, config, onSelect, onShow }: RouteOpt
       }
     });
   }
-  showNearby.addEventListener("change", () => { renderList(); draw(); });
+  showNearby.addEventListener("change", () => { renderList(); drawPreview(); void draw(); });
   renderList();
   return { section, select };
 }

@@ -8,12 +8,16 @@
 !site/index.html
 !site/styles.css
 !site/fuji.webp
+!site/photos/
+!site/photos/*.jpg
 !scripts/
 !scripts/serve.py
 !scripts/validate.py
 !worker/
 !worker/migrations/
 !worker/migrations/0002_ideas.sql
+!worker/migrations/0003_checklist.sql
+!worker/migrations/0004_activity_preferences.sql
 !deploy/
 !deploy/Caddyfile
 !deploy/render-start.sh

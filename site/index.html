@@ -43,14 +43,20 @@
       <label>Time of day<select name="period" aria-label="Time of day" required></select></label>
       <p id="edit-status" role="status"></p>
       <div class="dialog-actions"><button type="button" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save to itinerary</button></div>
-      <button type="button" class="action" id="unschedule-idea" hidden>Take off this day</button>
+      <div class="plan-actions" id="plan-actions" hidden>
+        <button type="button" class="action" id="unschedule-idea" hidden>Take off this day</button>
+        <button type="button" class="action" id="optional-activity" hidden>Make optional</button>
+        <button type="button" class="action" id="priority-activity" hidden>Mark as priority</button>
+      </div>
     </form>
   </dialog>
   <dialog id="idea-dialog" aria-labelledby="idea-title">
     <form>
       <h2 id="idea-title">Save an idea</h2>
+      <button type="button" class="action" id="rest-break" hidden>Use “Rest break”</button>
       <label>Name<input name="title" maxlength="120" required autofocus></label>
       <label>City or area <span class="muted">Optional</span><input name="city" list="idea-cities" maxlength="80"></label>
+      <label id="idea-slot" hidden>Time of day<select name="slot" disabled></select></label>
       <datalist id="idea-cities"></datalist>
       <details id="idea-details">
         <summary>Add details</summary>

@@ -1,7 +1,10 @@
 import { periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type TravelMode, type Trip } from "./models.js";
+import type { EditIdea } from "./ideas.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
-import { details, directions, formatDate, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
+import { details, directions, displayTimes, formatDate, formatTime, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 import { routePanel, type RouteStop } from "./maps.js";
+import { stopThumbnail } from "./locations.js";
+import { reviewDay } from "./route-review.js";
 
 export const fixed = (plan: Activity) => Boolean(plan.booking) || plan.status === "Booked" || plan.flexibility === "Fixed reservation";
 export const scheduled = (plan: Activity) => !["Canceled", "Optional"].includes(plan.status);
@@ -18,6 +21,7 @@ type HotelStop = RouteStop & { label: string; hotel: Booking };
 interface DayOptions {
   maps?: MapConfig;
   edit?: Edit;
+  editIdea?: EditIdea;
   print?: boolean;
 }
 
@@ -91,7 +95,7 @@ function finishRow(stop: HotelStop, print: boolean) {
   item.append(node("span", "H", "timeline-index hotel"), node("p", stop.label, "stop-time"),
     node("h4", stop.title));
   const checkIn = stop.label === "Check in tonight" ? stop.hotel.checkIn : null;
-  if (checkIn) item.append(node("p", "Check-in " + checkIn + " local time", "muted"));
+  if (checkIn) item.append(node("p", "Check-in " + formatTime(checkIn) + " local time", "muted"));
   if (print) {
     if (stop.hotel.address) item.append(node("p", stop.hotel.address, "print-address"));
     return item;
@@ -102,7 +106,7 @@ function finishRow(stop: HotelStop, print: boolean) {
   return item;
 }
 
-export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: DayOptions = {}) {
+export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = false }: DayOptions = {}) {
   const section = node("article", "", "day-sheet");
   section.id = print ? "print-" + day.date : "day-" + day.date;
   const plans = trip.activities.filter((plan) => plan.date === day.date && plan.status !== "Canceled");
@@ -126,7 +130,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   if (next) {
     const nextCard = node("aside", "", "day-next");
     const nextText = node("div");
-    nextText.append(node("p", "Next up · " + (next.time ?? next.period), "eyebrow"), node("strong", next.title));
+    nextText.append(node("p", "Next up · " + (next.time ? formatTime(next.time) : next.period), "eyebrow"), node("strong", displayTimes(next.title)));
     nextCard.append(nextText);
     const destination = queryFor(next);
     if (destination) nextCard.append(directions(destination));
@@ -134,11 +138,16 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
     else if (next === ordered[0] && leg?.destination) nextCard.append(directions(leg.destination, leg.origin, leg.mode, "Check route"));
     head.append(nextCard);
   }
-  if (day.description) head.append(node("p", day.description, "day-description"));
+  if (day.description) head.append(node("p", displayTimes(day.description), "day-description"));
   const facts = node("div", "", "day-facts");
   const stay = node("div");
   stay.append(node("span", "Tonight", "eyebrow"), hotel
     ? link(hotel.title, "#booking-" + hotel.id, "action") : node("strong", "No overnight stay"));
+  if (hotel && !print && today) {
+    const map = directions(hotel.address ?? hotel.title, undefined, undefined, "Hotel directions");
+    map.classList.add("hotel-map");
+    stay.append(map);
+  }
   facts.append(stay);
   if (booked.length || leg) {
     const key = node("div");
@@ -152,13 +161,21 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
   }
   head.append(facts);
   section.append(head);
-  if (!print && (day.timezone ?? trip.timezone) === "Asia/Tokyo") {
+  const japanDay = (day.timezone ?? trip.timezone) === "Asia/Tokyo";
+  if (!print && (editIdea || japanDay)) {
     const quick = node("div", "", "day-quick-actions");
-    quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
+    if (editIdea) {
+      const add = node("button", "Add a stop", "action");
+      add.id = "add-stop";
+      add.addEventListener("click", () => editIdea({ city: dayCity(day) }, { day }));
+      quick.append(add);
+    }
+    if (japanDay) quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
     quick.append(link("Saved options", "#places-options-" + day.date, "action"));
     section.append(quick);
   }
   const luggage = trip.luggage.find((item) => item.date === day.date);
+  if (!print) section.append(reviewDay(ordered, queryFor, fixed));
   if (luggage) section.append(details("Luggage · " + luggage.title, node("p", luggage.notes)));
   for (const warning of scheduleWarnings(trip, day)) section.append(node("p", warning, "notice"));
 
@@ -192,15 +209,25 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
     }
     const item = node("li", "", "journey-stop");
     item.dataset.stop = plan.id;
+    if (!print && plan.id.startsWith("saved:")) {
+      item.id = "stop-" + plan.id;
+      item.tabIndex = -1;
+    }
     number += 1;
     item.append(node("span", String(number), "timeline-index" + (fixed(plan) ? " fixed" : "")));
-    const meta = node("p", [plan.time ?? plan.period, place?.neighborhood, plan.durationEstimate ??
+    const meta = node("p", [plan.time ? formatTime(plan.time) : plan.period, place?.neighborhood, plan.durationEstimate ??
       (plan.durationMinutes ? plan.durationMinutes + " min" : "")].filter(Boolean).join(" · "), "stop-time");
     if (fixed(plan) || plan.status === "Needs booking" || next === plan) {
       meta.append(node("span", fixed(plan) ? "Fixed" : plan.status === "Needs booking" ? "Needs booking" : "Next up", "commitment"));
     }
-    item.append(meta, node("h4", plan.title));
-    if (plan.notes) item.append(node("p", plan.notes, "stop-description"));
+    if (plan.priority) meta.append(node("span", "Priority", "commitment priority"));
+    const intro = node("div", "", "stop-intro");
+    const text = node("div");
+    text.append(meta, node("h4", displayTimes(plan.title)));
+    intro.append(text);
+    if (!print) intro.append(stopThumbnail(place?.title ?? plan.title, place?.category));
+    item.append(intro);
+    if (plan.notes) item.append(node("p", displayTimes(plan.notes), "stop-description"));
     else if (place?.notes) item.append(node("p", place.notes, "stop-description"));
     if (print && place?.address) item.append(node("p", place.address, "print-address"));
     const actions = node("div", "", "stop-actions");
@@ -211,15 +238,15 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
         show.addEventListener("click", () => { selectStop(plan.id); setMode("route"); });
         actions.append(show);
       }
-      routeStops.push({ id: plan.id, number: String(number), kind: "planned", query, title: plan.title, inTimeline: true, pin: place?.pin });
+      routeStops.push({ id: plan.id, number: String(number), kind: "planned", query, title: displayTimes(plan.title), inTimeline: true, pin: place?.pin });
       previous = query;
       predecessor = plan.id;
     }
     if (plan.booking) actions.append(link("Booking details", "#booking-" + plan.booking, "action"));
     if (!print && place?.id.startsWith("idea:") && place.url) actions.append(savedPlaceLink(place.url));
     if (!print && !fixed(plan) && edit) {
-      const move = node("button", "Move", "action");
-      move.setAttribute("aria-label", "Move " + plan.title);
+      const move = node("button", "Change plan", "action");
+      move.setAttribute("aria-label", "Change plan for " + plan.title);
       move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
       actions.append(move);
     }
@@ -240,13 +267,15 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
         const query = queryFor(plan);
         if (query) item.append(directions(query));
         if (edit) {
-          const move = node("button", "Move idea", "action");
+          const move = node("button", plan.madeOptional ? "Change plan" : "Move idea", "action");
           move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
           item.append(move);
         }
         ideas.append(item);
       }
-      freedom.append(details("Optional ideas (" + optional.length + ")", ideas));
+      const alternatives = details("Optional ideas (" + optional.length + ")", ideas);
+      alternatives.id = "day-optional-ideas";
+      freedom.append(alternatives);
     }
     if (nearby.length && !print) freedom.append(link("Explore saved places nearby →", "#places-near-" + day.date, "action"));
     timeline.append(freedom);
@@ -284,17 +313,21 @@ export function dayView(trip: Trip, day: Day, { maps, edit, print = false }: Day
         seen.add(place.map);
         return [{ id: "near-" + place.id, title: place.title, number: "○", kind: "optional", query: place.map, pin: place.pin }];
       });
-    route = routePanel({ stops: routeStops, nearby: alternatives, config: maps, onSelect: selectStop, onShow: (id) => {
+    route = routePanel({ stops: routeStops, nearby: alternatives, config: maps, area: dayCity(day), onSelect: selectStop, onShow: (id) => {
       setMode("timeline");
       timelineRows.get(id)?.scrollIntoView({ block: "center" });
     } });
     if (nearby.length) route.section.append(link("Browse nearby saved places →", "#places-near-" + day.date, "route-explore action"));
     layout.append(route.section);
     toggle = node("div", "", "view-switch");
+    toggle.classList.add("day-view-switch");
     for (const [mode, label] of [["timeline", "Timeline"], ["route", "Map & directions"]] as const) {
       const button = node("button", label);
       button.dataset.mode = mode;
-      button.addEventListener("click", () => setMode(mode));
+      button.addEventListener("click", () => {
+        setMode(mode);
+        if (mode === "route") toggle?.scrollIntoView({ block: "start" });
+      });
       toggle.append(button);
     }
     section.insertBefore(toggle, layout);

@@ -21,11 +21,15 @@ export async function loadTrip(db: D1Database, id: string): Promise<Trip> {
 export async function snapshot(db: D1Database, id: string): Promise<SharedPlan> {
   type PlanRow = SharedPlan["moves"][number] | SharedPlan["additions"][number] | { place: string };
   type IdeaRow = Idea & { day: string | null; period: Period | null; visited: number };
-  const [moves, additions, visited, ideas] = await db.batch<PlanRow | IdeaRow>([
+  type TaskRow = { task: string; done: number };
+  type PreferenceRow = { activity: string; optional: number; priority: number };
+  const [moves, additions, visited, ideas, checklist, preferences] = await db.batch<PlanRow | IdeaRow | TaskRow | PreferenceRow>([
     db.prepare("SELECT activity, day, period FROM moves WHERE trip = ? ORDER BY activity").bind(id),
     db.prepare("SELECT place, day, period FROM additions WHERE trip = ? ORDER BY place").bind(id),
     db.prepare("SELECT place FROM visited WHERE trip = ? ORDER BY place").bind(id),
     db.prepare("SELECT id, title, city, notes, address, url, revision, day, period, visited FROM ideas WHERE trip = ? ORDER BY title COLLATE NOCASE, id").bind(id),
+    db.prepare("SELECT task, done FROM task_states WHERE trip = ? ORDER BY task").bind(id),
+    db.prepare("SELECT activity, optional, priority FROM activity_preferences WHERE trip = ? ORDER BY activity").bind(id),
   ]);
   const ideaRows = ideas.results as IdeaRow[];
   return {
@@ -35,6 +39,10 @@ export async function snapshot(db: D1Database, id: string): Promise<SharedPlan> 
     visited: [...(visited.results as { place: string }[]).map(({ place }) => place),
       ...ideaRows.filter((idea) => idea.visited).map((idea) => idea.id)],
     ideas: ideaRows.map(({ id, title, city, notes, address, url, revision }) => ({ id, title, city, notes, address, url, revision })),
+    checklist: (checklist.results as TaskRow[]).map(({ task, done }) => ({ task, done: Boolean(done) })),
+    activityPreferences: (preferences.results as PreferenceRow[]).map(({ activity, optional, priority }) => ({
+      activity, optional: Boolean(optional), priority: Boolean(priority),
+    })),
   };
 }
 
@@ -80,9 +88,19 @@ async function saveIdea(db: D1Database, trip: Trip, data: Record<string, unknown
       throw new ApiError(400, "Enter an HTTPS link or leave the link blank.");
     }
   }
+  let day: string | null = null;
+  let period: Period | null = null;
+  if (data.slot !== undefined) {
+    const slot = typeof data.slot === "object" && data.slot ? data.slot as Record<string, unknown> : {};
+    if (revision !== 0 || typeof slot.day !== "string" || !trip.days.some(({ date }) => date === slot.day) || !isPeriod(slot.period)) {
+      throw new ApiError(400, "Choose a valid itinerary day and time of day.");
+    }
+    day = slot.day;
+    period = slot.period;
+  }
   const result = revision === 0
-    ? await db.prepare("INSERT OR IGNORE INTO ideas (trip, id, title, city, notes, address, url) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(trip.id, place, title, city, notes, address, url).run()
+    ? await db.prepare("INSERT OR IGNORE INTO ideas (trip, id, title, city, notes, address, url, day, period) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(trip.id, place, title, city, notes, address, url, day, period).run()
     : await db.prepare("UPDATE ideas SET title = ?, city = ?, notes = ?, address = ?, url = ?, revision = revision + 1 WHERE trip = ? AND id = ? AND revision = ?")
       .bind(title, city, notes, address, url, trip.id, place, revision).run();
   if (result.meta.changes) return;
@@ -94,6 +112,40 @@ async function saveIdea(db: D1Database, trip: Trip, data: Record<string, unknown
 
 export async function update(db: D1Database, trip: Trip, data: Record<string, unknown>) {
   const { action, place, activity, day, period, visited } = data;
+  if (action === "set-task") {
+    const { task, done } = data;
+    if (typeof task !== "string" || !trip.tasks.some(({ id, status }) => id === task && status !== "Canceled")) {
+      throw new ApiError(404, "Checklist item not found.");
+    }
+    if (typeof done !== "boolean") throw new ApiError(400, "Choose a checklist status.");
+    await db.prepare(`INSERT INTO task_states (trip, task, done) VALUES (?, ?, ?)
+      ON CONFLICT(trip, task) DO UPDATE SET done = excluded.done`).bind(trip.id, task, Number(done)).run();
+    return;
+  }
+  if (action === "activity-preference") {
+    const { preference, enabled } = data;
+    if ((preference !== "optional" && preference !== "priority") || typeof enabled !== "boolean" || typeof activity !== "string") {
+      throw new ApiError(400, "Choose a valid plan preference.");
+    }
+    const record = trip.activities.find(({ id }) => id === activity);
+    const saved = !record && preference === "priority" && activity.startsWith("saved:") ? activity.slice(6) : undefined;
+    if (saved) {
+      const result = await db.prepare(`INSERT INTO activity_preferences (trip, activity, priority)
+        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM additions WHERE trip = ? AND place = ?)
+          OR EXISTS (SELECT 1 FROM ideas WHERE trip = ? AND id = ? AND day IS NOT NULL)
+        ON CONFLICT(trip, activity) DO UPDATE SET priority = excluded.priority`)
+        .bind(trip.id, activity, Number(enabled), trip.id, saved, trip.id, saved).run();
+      if (!result.meta.changes) throw new ApiError(409, "This stop is no longer scheduled.");
+      return;
+    }
+    if (!record || record.booking || ["Booked", "Canceled", "Optional"].includes(record.status) ||
+        record.flexibility === "Fixed reservation" || (preference === "optional" && record.time)) {
+      throw new ApiError(409, "Only flexible activities can be changed this way.");
+    }
+    await db.prepare(`INSERT INTO activity_preferences (trip, activity, ${preference}) VALUES (?, ?, ?)
+      ON CONFLICT(trip, activity) DO UPDATE SET ${preference} = excluded.${preference}`).bind(trip.id, activity, Number(enabled)).run();
+    return;
+  }
   if (action === "save-idea" || action === "delete-idea") return saveIdea(db, trip, data);
   if (action === "unschedule") {
     if (isIdeaId(place)) {
