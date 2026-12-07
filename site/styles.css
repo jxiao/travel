@@ -328,3 +328,20 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
   .brand { font-size: 1.05rem; gap: 7px; }
   .header-actions button { padding-inline: 8px; }
 }
+
+.training-panel { margin-block: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+.training-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 12px; margin-top: 12px; }
+.training-windows > div { background: var(--wash); padding: 12px; border-radius: 6px; }
+.training-windows details { margin-top: 6px; }
+.training-form label, .carb-calculator label { display: grid; gap: 4px; }
+.training-form textarea, .carb-calculator input { font: inherit; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 5px; padding: 8px; }
+.training-form textarea { resize: vertical; }
+.training-form button, .carb-calculator, .guide-entry > * + * { margin-top: 7px; }
+.carb-calculator input { max-width: 10rem; min-height: 44px; }
+.trip-guides > details + details { margin-top: 12px; }
+.guide-entry { padding: 8px 0; }
+.guide-entry .action { display: inline-block; margin-right: 12px; }
+.nearby-shortlist { list-style: none; padding: 0; margin: 0; }
+.nearby-shortlist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.nearby-shortlist .muted { font-size: .85rem; }
+.training-panel { scroll-margin-top: 6rem; }

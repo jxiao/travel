@@ -73,6 +73,7 @@ The [Render Blueprint](render.yaml) creates a Docker web service on Starter with
 - Use **Find food** from a Japan itinerary day to view its area on Tabelog. Ratings come from Tabelog's live listings. You can save a restaurant name and listing link as an idea.
 - Use **Trip → Planning checklist** to complete or reopen shared tasks, and **Change plan** on a flexible stop to make it optional or flag it as a priority. **Review this day** shows the resulting schedule and, when the stops have known coordinates, can suggest a shorter order to compare in Maps.
 - Update the private seed files for booking details, checklist items and references. Validate the files and back up the seed directory and SQLite database separately.
+- For a large trip that exceeds D1’s SQL statement limit, use `prepare_worker.py seed --data-dir /path/to/private-trips --d1-query TRIP_ID`. The resulting private `var/cloudflare/seed-request.json` is a bound request for the authenticated D1 query API. It updates that trip document and leaves the catalog and shared edits in place.
 - Use **Trip → Print itinerary** for an offline copy with itinerary addresses. The website does not cache private records for offline use.
 
 ### Enable trip chat

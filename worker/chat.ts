@@ -1,4 +1,4 @@
-import { periods, type ChatReply, type ChatTurn, type PlanUpdate, type SharedPlan, type Trip } from "../src/models.js";
+import { fixedActivity, periods, type ChatReply, type ChatTurn, type PlanUpdate, type SharedPlan, type Trip } from "../src/models.js";
 import { ApiError } from "./store.js";
 
 const operations = ["save_idea", "add_stop", "move_stop", "make_optional", "prioritize", "complete_task", "unschedule"];
@@ -12,15 +12,17 @@ const schema = {
 function tripContext(trip: Trip, state: SharedPlan) {
   const moves = new Map(state.moves.map((move) => [move.activity, move]));
   const preferences = new Map(state.activityPreferences?.map((item) => [item.activity, item]));
-  const stops = trip.activities.filter(({ status }) => status !== "Canceled").map((activity) => {
-    const move = moves.get(activity.id);
+  const states = new Map(state.activityStates?.map(({ activity, state }) => [activity, state]));
+  const stops = trip.activities.filter(({ id, status }) => status !== "Canceled" && states.get(id) !== "skipped").map((activity) => {
+    const locked = fixedActivity(activity);
+    const move = locked ? undefined : moves.get(activity.id);
     const preference = preferences.get(activity.id);
     return { id: activity.id, title: activity.title, day: move?.day ?? activity.date, period: move?.period ?? activity.period,
-      time: activity.time, optional: activity.status === "Optional" || Boolean(preference?.optional), priority: Boolean(preference?.priority),
-      fixed: Boolean(activity.booking || activity.status === "Booked" || activity.flexibility === "Fixed reservation") };
+      time: move ? undefined : activity.time, optional: activity.status === "Optional" || Boolean(preference?.optional), priority: Boolean(preference?.priority),
+      fixed: locked };
   });
   const ideas = state.ideas ?? [];
-  const additions = state.additions.map((entry) => ({
+  const additions = state.additions.filter(({ place }) => states.get("saved:" + place) !== "skipped").map((entry) => ({
     id: "saved:" + entry.place, place: entry.place, day: entry.day, period: entry.period,
     title: ideas.find((idea) => idea.id === entry.place)?.title ?? trip.places.find((place) => place.id === entry.place)?.title,
   }));
@@ -50,7 +52,7 @@ function proposal(args: Record<string, unknown>, trip: Trip, plan: SharedPlan): 
     summary = slot ? `Add ${title} on ${slot.day} · ${slot.period}` : "Save " + title + " as an idea";
   }
   const activity = trip.activities.find(({ id }) => id === target);
-  const flexible = activity && !activity.booking && !["Booked", "Canceled"].includes(activity.status) && activity.flexibility !== "Fixed reservation";
+  const flexible = activity && !fixedActivity(activity) && activity.status !== "Canceled";
   const addition = typeof target === "string" && target.startsWith("saved:") ? plan.additions.find(({ place }) => "saved:" + place === target) : undefined;
   const addedTitle = addition && (plan.ideas?.find(({ id }) => id === addition.place)?.title ??
     trip.places.find(({ id }) => id === addition.place)?.title);

@@ -1,4 +1,4 @@
-import { periods, type Catalog, type Idea, type Period, type SharedPlan, type Trip } from "../src/models.js";
+import { fixedActivity, periods, type Catalog, type Idea, type Period, type SharedPlan, type Trip } from "../src/models.js";
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -23,13 +23,18 @@ export async function snapshot(db: D1Database, id: string): Promise<SharedPlan> 
   type IdeaRow = Idea & { day: string | null; period: Period | null; visited: number };
   type TaskRow = { task: string; done: number };
   type PreferenceRow = { activity: string; optional: number; priority: number };
-  const [moves, additions, visited, ideas, checklist, preferences] = await db.batch<PlanRow | IdeaRow | TaskRow | PreferenceRow>([
+  type StateRow = NonNullable<SharedPlan["activityStates"]>[number];
+  type TrainingRow = NonNullable<SharedPlan["training"]>[number];
+  const [moves, additions, visited, ideas, checklist, preferences, states, training] =
+    await db.batch<PlanRow | IdeaRow | TaskRow | PreferenceRow | StateRow | TrainingRow>([
     db.prepare("SELECT activity, day, period FROM moves WHERE trip = ? ORDER BY activity").bind(id),
     db.prepare("SELECT place, day, period FROM additions WHERE trip = ? ORDER BY place").bind(id),
     db.prepare("SELECT place FROM visited WHERE trip = ? ORDER BY place").bind(id),
     db.prepare("SELECT id, title, city, notes, address, url, revision, day, period, visited FROM ideas WHERE trip = ? ORDER BY title COLLATE NOCASE, id").bind(id),
     db.prepare("SELECT task, done FROM task_states WHERE trip = ? ORDER BY task").bind(id),
     db.prepare("SELECT activity, optional, priority FROM activity_preferences WHERE trip = ? ORDER BY activity").bind(id),
+    db.prepare("SELECT activity, state FROM activity_states WHERE trip = ? ORDER BY activity").bind(id),
+    db.prepare("SELECT day, traveler, notes FROM training_windows WHERE trip = ? ORDER BY day, traveler").bind(id),
   ]);
   const ideaRows = ideas.results as IdeaRow[];
   return {
@@ -43,6 +48,8 @@ export async function snapshot(db: D1Database, id: string): Promise<SharedPlan> 
     activityPreferences: (preferences.results as PreferenceRow[]).map(({ activity, optional, priority }) => ({
       activity, optional: Boolean(optional), priority: Boolean(priority),
     })),
+    activityStates: states.results as StateRow[],
+    training: training.results as TrainingRow[],
   };
 }
 
@@ -112,6 +119,43 @@ async function saveIdea(db: D1Database, trip: Trip, data: Record<string, unknown
 
 export async function update(db: D1Database, trip: Trip, data: Record<string, unknown>) {
   const { action, place, activity, day, period, visited } = data;
+  if (action === "training") {
+    const { traveler } = data;
+    const date = trip.days.find(({ date }) => date === day);
+    if (!date?.training || typeof traveler !== "string" || !Object.hasOwn(date.training, traveler)) {
+      throw new ApiError(404, "Training window could not be found.");
+    }
+    const notes = ideaText(data.notes, 400, "Training window");
+    if (!notes) throw new ApiError(400, "Enter a training window or a rest note.");
+    await db.prepare(`INSERT INTO training_windows (trip, day, traveler, notes) VALUES (?, ?, ?, ?)
+      ON CONFLICT(trip, day, traveler) DO UPDATE SET notes = excluded.notes`).bind(trip.id, day, traveler, notes).run();
+    return;
+  }
+  if (action === "activity-state") {
+    const { state } = data;
+    if (typeof activity !== "string" || (state !== null && state !== "planned" && state !== "booked" && state !== "skipped")) {
+      throw new ApiError(400, "Choose a valid activity status.");
+    }
+    const record = trip.activities.find(({ id }) => id === activity);
+    if (record && (fixedActivity(record) || record.status === "Canceled")) {
+      throw new ApiError(409, "This commitment is locked.");
+    }
+    if (!record && !activity.startsWith("saved:")) throw new ApiError(404, "Activity not found.");
+    if (state === null) {
+      await db.prepare("DELETE FROM activity_states WHERE trip = ? AND activity = ?").bind(trip.id, activity).run();
+      return;
+    }
+    const statement = record
+      ? db.prepare(`INSERT INTO activity_states (trip, activity, state) VALUES (?, ?, ?)
+          ON CONFLICT(trip, activity) DO UPDATE SET state = excluded.state`).bind(trip.id, activity, state)
+      : db.prepare(`INSERT INTO activity_states (trip, activity, state)
+          SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM additions WHERE trip = ? AND place = ?)
+            OR EXISTS (SELECT 1 FROM ideas WHERE trip = ? AND id = ? AND day IS NOT NULL)
+          ON CONFLICT(trip, activity) DO UPDATE SET state = excluded.state`)
+        .bind(trip.id, activity, state, trip.id, activity.slice(6), trip.id, activity.slice(6));
+    if (!(await statement.run()).meta.changes) throw new ApiError(409, "This stop is no longer scheduled.");
+    return;
+  }
   if (action === "set-task") {
     const { task, done } = data;
     if (typeof task !== "string" || !trip.tasks.some(({ id, status }) => id === task && status !== "Canceled")) {
@@ -138,8 +182,8 @@ export async function update(db: D1Database, trip: Trip, data: Record<string, un
       if (!result.meta.changes) throw new ApiError(409, "This stop is no longer scheduled.");
       return;
     }
-    if (!record || record.booking || ["Booked", "Canceled", "Optional"].includes(record.status) ||
-        record.flexibility === "Fixed reservation" || (preference === "optional" && record.time)) {
+    if (!record || fixedActivity(record) || ["Canceled", "Optional"].includes(record.status) ||
+        (preference === "optional" && record.time)) {
       throw new ApiError(409, "Only flexible activities can be changed this way.");
     }
     await db.prepare(`INSERT INTO activity_preferences (trip, activity, ${preference}) VALUES (?, ?, ?)
@@ -148,16 +192,18 @@ export async function update(db: D1Database, trip: Trip, data: Record<string, un
   }
   if (action === "save-idea" || action === "delete-idea") return saveIdea(db, trip, data);
   if (action === "unschedule") {
+    if (typeof place !== "string") throw new ApiError(404, "Saved place not found.");
+    const clearState = db.prepare("DELETE FROM activity_states WHERE trip = ? AND activity = ?").bind(trip.id, "saved:" + place);
     if (isIdeaId(place)) {
-      const result = await db.prepare("UPDATE ideas SET day = NULL, period = NULL WHERE trip = ? AND id = ?")
-        .bind(trip.id, place).run();
+      const [result] = await db.batch([db.prepare("UPDATE ideas SET day = NULL, period = NULL WHERE trip = ? AND id = ?")
+        .bind(trip.id, place), clearState]);
       if (!result.meta.changes) throw new ApiError(404, "Idea not found. Reload the trip to see the latest changes.");
       return;
     }
     if (typeof place !== "string" || !trip.places.some(({ id }) => id === place)) {
       throw new ApiError(404, "Saved place not found.");
     }
-    await db.prepare("DELETE FROM additions WHERE trip = ? AND place = ?").bind(trip.id, place).run();
+    await db.batch([db.prepare("DELETE FROM additions WHERE trip = ? AND place = ?").bind(trip.id, place), clearState]);
     return;
   }
   const idea = isIdeaId(place);
@@ -201,7 +247,7 @@ export async function update(db: D1Database, trip: Trip, data: Record<string, un
 
   const record = trip.activities.find(({ id }) => id === activity);
   if (record) {
-    if (record.booking || ["Booked", "Canceled"].includes(record.status) || record.flexibility === "Fixed reservation") {
+    if (fixedActivity(record) || record.status === "Canceled") {
       throw new ApiError(409, "Fixed reservations can only be changed with the provider.");
     }
     await db.prepare(`

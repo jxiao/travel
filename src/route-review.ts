@@ -1,5 +1,5 @@
-import { locationCoordinates, type Coordinates } from "./locations.js";
-import { periods, type Activity } from "./models.js";
+import { locationCoordinates } from "./locations.js";
+import { periods, type Activity, type Coordinates } from "./models.js";
 import { details, link, node } from "./ui.js";
 
 interface Stop {
@@ -37,7 +37,7 @@ function betterOrder(stops: Stop[], start?: Stop, end?: Stop) {
   return current - best >= 0.15 ? { ordered: chosen, route: route(chosen), distanceSaved: current - best } : undefined;
 }
 
-export function reviewDay(plans: Activity[], queryFor: (plan: Activity) => string | undefined, isFixed: (plan: Activity) => boolean) {
+export function reviewDay(plans: Activity[], queryFor: (plan: Activity) => string | undefined, isFixed: (plan: Activity) => boolean, positionFor?: (plan: Activity) => Coordinates | undefined) {
   const breakdown = periods.map((period) => {
     const count = plans.filter((plan) => plan.period === period).length;
     return period + (count ? ` · ${count} ${count === 1 ? "stop" : "stops"}` : " · open");
@@ -45,7 +45,7 @@ export function reviewDay(plans: Activity[], queryFor: (plan: Activity) => strin
   const review = details("Review this day", node("p", breakdown.join(" / "), "muted"));
   const located = plans.map((plan): Stop | undefined => {
     const query = queryFor(plan);
-    const coordinates = query ? locationCoordinates(query) : undefined;
+    const coordinates = positionFor?.(plan) ?? (query ? locationCoordinates(query) : undefined);
     return query && coordinates ? { title: plan.title, query, coordinates } : undefined;
   });
 

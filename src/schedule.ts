@@ -22,8 +22,12 @@ type Candidate = Pick<Activity, "title" | "period" | "time" | "booking" | "statu
 
 export function scheduleWarnings(trip: Trip, day: Day, candidate?: Candidate) {
   const warnings = [];
+  if (candidate) {
+    const window = day.protected?.find(({ period }) => period === candidate.period);
+    if (window) warnings.push(window.note);
+  }
   const dayPlans = candidate ? [candidate] : trip.activities.filter((item) =>
-    item.date === day.date && !["Canceled", "Optional"].includes(item.status));
+    item.date === day.date && item.state !== "skipped" && !["Canceled", "Optional"].includes(item.status));
   const zone = day.timezone ?? trip.timezone;
   const land = trip.bookings.find((record) => record.arrival?.date === day.date && record.arrival.zone === zone)?.arrival;
   const depart = trip.bookings.find((record) => record.departure?.date === day.date && record.departure.zone === zone)?.departure;

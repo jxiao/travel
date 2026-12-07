@@ -33,6 +33,37 @@ class SharedPlanTests(unittest.TestCase):
             })
         self.assertEqual(self.store.read("sample")["moves"], [])
 
+    def test_fixed_public_event_rejects_move_and_status_changes(self):
+        day = self.trip["days"][0]["date"]
+        self.trip["activities"].append({
+            "id": "sample-event", "date": day, "period": "Morning",
+            "title": "Public event", "status": "Fixed event", "flexibility": "Event schedule",
+        })
+        for edit in (
+            {"action": "move", "day": day, "period": "Afternoon"},
+            {"action": "activity-state", "state": "skipped"},
+            {"action": "activity-preference", "preference": "optional", "enabled": True},
+        ):
+            with self.assertRaises(RequestError) as rejected:
+                self.store.change(self.trip, {**edit, "activity": "sample-event"})
+            self.assertEqual(rejected.exception.status, 409)
+
+    def test_training_and_skipped_status_persist(self):
+        entry = self.trip["days"][0]
+        entry["training"] = {"Traveler": "Easy run before breakfast"}
+        day = entry["date"]
+        self.store.change(self.trip, {
+            "action": "training", "day": day, "traveler": "Traveler", "notes": "Rest morning",
+        })
+        slot = {"day": day, "period": "Afternoon"}
+        self.store.change(self.trip, {"action": "add", "place": "sample-garden", **slot})
+        self.store.change(self.trip, {"action": "activity-state", "activity": "saved:sample-garden", "state": "skipped"})
+        shared = Store(self.path).read("sample")
+        self.assertEqual(shared["training"], [{"day": day, "traveler": "Traveler", "notes": "Rest morning"}])
+        self.assertEqual(shared["activityStates"], [{"activity": "saved:sample-garden", "state": "skipped"}])
+        cleared = self.store.change(self.trip, {"action": "unschedule", "place": "sample-garden"})
+        self.assertEqual(cleared["activityStates"], [])
+
     def test_existing_scheduled_place_cannot_be_added_again(self):
         with self.assertRaisesRegex(RequestError, "already on the itinerary"):
             self.store.change(self.trip, {

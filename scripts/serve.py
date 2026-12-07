@@ -14,6 +14,7 @@ DEFAULT_DATA = ROOT / "var" / "trips"
 IDEAS_SCHEMA = ROOT / "worker" / "migrations" / "0002_ideas.sql"
 CHECKLIST_SCHEMA = ROOT / "worker" / "migrations" / "0003_checklist.sql"
 PREFERENCES_SCHEMA = ROOT / "worker" / "migrations" / "0004_activity_preferences.sql"
+TRAINING_SCHEMA = ROOT / "worker" / "migrations" / "0006_training_and_activity_states.sql"
 IDEA_ID = re.compile(r"idea:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 PERIODS = {"Morning", "Afternoon", "Evening"}
 SCHEMA = """
@@ -35,12 +36,18 @@ class RequestError(Exception):
         self.message = message
 
 
+def locked(record):
+    return (record.get("booking") or record["status"] in {"Booked", "Fixed event", "Canceled"}
+            or record.get("flexibility") == "Fixed reservation")
+
+
 class Store:
     def __init__(self, filename):
         self.filename = filename
         filename.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
-            conn.executescript(SCHEMA + IDEAS_SCHEMA.read_text() + CHECKLIST_SCHEMA.read_text() + PREFERENCES_SCHEMA.read_text())
+            conn.executescript(SCHEMA + IDEAS_SCHEMA.read_text() + CHECKLIST_SCHEMA.read_text()
+                               + PREFERENCES_SCHEMA.read_text() + TRAINING_SCHEMA.read_text())
 
     def connect(self):
         conn = sqlite3.connect(self.filename, timeout=10)
@@ -64,6 +71,10 @@ class Store:
                 "SELECT task, done FROM task_states WHERE trip = ? ORDER BY task", (trip,))],
             "activityPreferences": [{"activity": row["activity"], "optional": bool(row["optional"]), "priority": bool(row["priority"])}
                                     for row in conn.execute("SELECT activity, optional, priority FROM activity_preferences WHERE trip = ? ORDER BY activity", (trip,))],
+            "activityStates": [dict(row) for row in conn.execute(
+                "SELECT activity, state FROM activity_states WHERE trip = ? ORDER BY activity", (trip,))],
+            "training": [dict(row) for row in conn.execute(
+                "SELECT day, traveler, notes FROM training_windows WHERE trip = ? ORDER BY day, traveler", (trip,))],
         }
 
     def read(self, trip):
@@ -91,7 +102,38 @@ class Store:
             raise RequestError(400, "Choose a valid itinerary day and time of day.")
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            if action == "set-task":
+            if action == "training":
+                traveler, notes = data.get("traveler"), data.get("notes")
+                entry = next((entry for entry in trip["days"] if entry["date"] == day), None)
+                if not entry or not isinstance(traveler, str) or traveler not in entry.get("training", {}):
+                    raise RequestError(404, "Training window could not be found.")
+                if (not isinstance(notes, str) or not notes.strip() or "\x00" in notes
+                        or len(notes.strip().encode("utf-16-le", errors="surrogatepass")) > 800):
+                    raise RequestError(400, "Enter a training window or rest note of up to 400 characters.")
+                conn.execute("INSERT INTO training_windows (trip, day, traveler, notes) VALUES (?, ?, ?, ?)"
+                             " ON CONFLICT(trip, day, traveler) DO UPDATE SET notes = excluded.notes",
+                             (trip_id, day, traveler, notes.strip()))
+            elif action == "activity-state":
+                state = data.get("state")
+                if not isinstance(activity, str) or "state" not in data or state not in (None, "planned", "booked", "skipped"):
+                    raise RequestError(400, "Choose a valid activity status.")
+                record = activities.get(activity)
+                if record and locked(record):
+                    raise RequestError(409, "This commitment is locked.")
+                if not record and not activity.startswith("saved:"):
+                    raise RequestError(404, "Activity not found.")
+                if state is None:
+                    conn.execute("DELETE FROM activity_states WHERE trip = ? AND activity = ?", (trip_id, activity))
+                else:
+                    if not record:
+                        saved = activity.removeprefix("saved:")
+                        if not conn.execute("SELECT 1 FROM additions WHERE trip = ? AND place = ? UNION ALL"
+                                            " SELECT 1 FROM ideas WHERE trip = ? AND id = ? AND day IS NOT NULL",
+                                            (trip_id, saved, trip_id, saved)).fetchone():
+                            raise RequestError(409, "This stop is no longer scheduled.")
+                    conn.execute("INSERT INTO activity_states (trip, activity, state) VALUES (?, ?, ?)"
+                                 " ON CONFLICT(trip, activity) DO UPDATE SET state = excluded.state", (trip_id, activity, state))
+            elif action == "set-task":
                 task, done = data.get("task"), data.get("done")
                 if not isinstance(task, str) or not any(entry["id"] == task and entry["status"] != "Canceled" for entry in trip["tasks"]):
                     raise RequestError(404, "Checklist item not found.")
@@ -111,8 +153,8 @@ class Store:
                                              (trip_id, saved, trip_id, saved)).fetchone()
                     if not scheduled:
                         raise RequestError(409, "This stop is no longer scheduled.")
-                elif (not record or record.get("booking") or record["status"] in {"Booked", "Canceled", "Optional"}
-                        or record.get("flexibility") == "Fixed reservation" or (preference == "optional" and record.get("time"))):
+                elif (not record or locked(record) or record["status"] == "Optional"
+                        or (preference == "optional" and record.get("time"))):
                     raise RequestError(409, "Only flexible activities can be changed this way.")
                 conn.execute(f"INSERT INTO activity_preferences (trip, activity, {preference}) VALUES (?, ?, ?)"
                              f" ON CONFLICT(trip, activity) DO UPDATE SET {preference} = excluded.{preference}",
@@ -121,6 +163,7 @@ class Store:
                 if not isinstance(place, str) or place not in places:
                     raise RequestError(404, "Saved place not found.")
                 conn.execute("DELETE FROM additions WHERE trip = ? AND place = ?", (trip_id, place))
+                conn.execute("DELETE FROM activity_states WHERE trip = ? AND activity = ?", (trip_id, "saved:" + place))
             elif action in {"save-idea", "delete-idea", "unschedule"}:
                 if not idea:
                     raise RequestError(400, "Invalid idea. Reopen the form and try again.")
@@ -152,7 +195,7 @@ class Store:
             elif action == "move":
                 record = activities.get(activity) if isinstance(activity, str) else None
                 if record:
-                    if record.get("booking") or record["status"] in {"Booked", "Canceled"} or record.get("flexibility") == "Fixed reservation":
+                    if locked(record):
                         raise RequestError(409, "Fixed reservations can only be changed with the provider.")
                     conn.execute("""INSERT INTO moves VALUES (?, ?, ?, ?)
                                     ON CONFLICT(trip, activity) DO UPDATE SET day = excluded.day, period = excluded.period""",
@@ -184,6 +227,7 @@ class Store:
             if not conn.execute("UPDATE ideas SET day = NULL, period = NULL WHERE trip = ? AND id = ?",
                                 (trip, place)).rowcount:
                 raise RequestError(404, "Idea not found. Reload the trip to see the latest changes.")
+            conn.execute("DELETE FROM activity_states WHERE trip = ? AND activity = ?", (trip, "saved:" + place))
             return
         revision = data.get("revision")
         if type(revision) is not int or not 0 <= revision <= 2**53 - 1:

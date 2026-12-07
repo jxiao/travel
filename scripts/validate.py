@@ -40,6 +40,8 @@ def validate_trip(trip):
     active = {item["id"] for item in trip["bookings"] if item["status"] == "Booked"}
     for day in trip["days"]:
         ZoneInfo(day.get("timezone", trip["timezone"]))
+        assert all(traveler.strip() for traveler in day.get("training", {}))
+        assert all(isinstance(notes, str) and notes.strip() for notes in day.get("training", {}).values())
         assert day.get("transport") is None or day["transport"] in ids["transport"]
         assert set(day.get("nearby", [])) <= ids["places"]
         for leg in day.get("legs", []):
@@ -50,7 +52,7 @@ def validate_trip(trip):
         assert item["date"] in days
         assert not item.get("place") or item["place"] in ids["places"]
         assert item["period"] in {"Morning", "Afternoon", "Evening"}
-        assert item["status"] in {"Booked", "Planned", "Optional", "Needs booking", "Canceled"}
+        assert item["status"] in {"Booked", "Fixed event", "Planned", "Optional", "Needs booking", "Canceled"}
         if item["status"] == "Booked":
             assert item["booking"] in active and item["flexibility"] == "Fixed reservation"
         else:
@@ -70,6 +72,7 @@ def validate_trip(trip):
             date.fromisoformat(ref["verifiedOn"])
     for task in trip["tasks"]:
         assert task["status"] in {"Open", "Done", "Canceled"}
+        assert set(task.get("dependsOn", [])) <= ids["tasks"] - {task["id"]}
         if task.get("deadline"):
             validate_point(task["deadline"])
     for item in trip["luggage"]:

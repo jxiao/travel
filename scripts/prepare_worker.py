@@ -43,6 +43,20 @@ def seed(args):
     if catalog["default"] not in trips:
         raise ValueError("The default trip must be in the catalog.")
 
+    if args.d1_query:
+        if args.edits:
+            raise ValueError("Use the bound query for one trip seed. Export edits separately.")
+        if args.d1_query not in trips:
+            raise ValueError("The trip ID for the bound query must be in the catalog.")
+        trip = trips[args.d1_query]
+        request = {
+            "sql": "INSERT INTO trip_seeds (id, document) VALUES (?, ?) "
+                   "ON CONFLICT(id) DO UPDATE SET document = excluded.document",
+            "params": [trip["id"], as_json(trip)],
+        }
+        write_private(args.out or PRIVATE / "seed-request.json", as_json(request) + "\n")
+        return
+
     statements = []
     for trip_id, trip in trips.items():
         statements.append(
@@ -67,6 +81,10 @@ def seed(args):
                 tables["task_states"] = ("trip", "task", "done")
             if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity_preferences'").fetchone():
                 tables["activity_preferences"] = ("trip", "activity", "optional", "priority")
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity_states'").fetchone():
+                tables["activity_states"] = ("trip", "activity", "state")
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'training_windows'").fetchone():
+                tables["training_windows"] = ("trip", "day", "traveler", "notes")
             for table, columns in tables.items():
                 fields = ", ".join(columns)
                 for row in database.execute(f"SELECT {fields} FROM {table}"):
@@ -76,9 +94,10 @@ def seed(args):
                     statements.append(f"INSERT OR IGNORE INTO {table} ({fields}) VALUES ({values});")
 
     if any(len(statement.encode("utf-8")) >= 100_000 for statement in statements):
-        raise ValueError("A trip document is too large for a single D1 import statement.")
-    write_private(args.out, "\n".join(statements) + "\n")
-    print(f"Private seed SQL saved to {args.out}.")
+        raise ValueError("A trip document is too large for a D1 SQL statement. Use --d1-query TRIP_ID.")
+    output = args.out or PRIVATE / "seed.sql"
+    write_private(output, "\n".join(statements) + "\n")
+    print(f"Private seed SQL saved to {output}.")
 
 
 def accounts(args):
@@ -105,7 +124,8 @@ def main():
     seed_command = commands.add_parser("seed")
     seed_command.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     seed_command.add_argument("--edits", type=Path, help="Optional read-only backup from the Python service")
-    seed_command.add_argument("--out", type=Path, default=PRIVATE / "seed.sql")
+    seed_command.add_argument("--out", type=Path)
+    seed_command.add_argument("--d1-query", metavar="TRIP_ID", help="Write a private bound D1 REST query for one trip seed")
     seed_command.set_defaults(run=seed)
     account_command = commands.add_parser("accounts")
     account_command.add_argument("first")

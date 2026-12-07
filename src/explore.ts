@@ -5,7 +5,7 @@ import { dayCity, nearbyPlaces, placeInfo, scheduled } from "./journey.js";
 import { routePanel, type RouteStop } from "./maps.js";
 import { details, directions, errorMessage, formatDate, link, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 
-const placeFilters = ["city", "neighborhood", "category"] as const;
+const placeFilters = ["city", "neighborhood", "category", "priority", "cost", "queueRisk", "reservationRequirement"] as const;
 type PlaceFilter = (typeof placeFilters)[number];
 type Filter = PlaceFilter | "status";
 
@@ -25,12 +25,14 @@ export interface ExploreOptions {
   edit?: Edit;
   change?: SavePlan;
   editIdea?: EditIdea;
+  placeId?: string;
+  foodOnly?: boolean;
 }
 
-export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDay, today, maps, edit, change, editIdea }: ExploreOptions) {
+export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDay, today, maps, edit, change, editIdea, placeId, foodOnly }: ExploreOptions) {
   const section = panel("places");
   const head = node("div", "", "explore-heading");
-  head.append(node("h2", fromDay && !nearbyDay ? "Saved options" : "Saved places", "section-title"));
+  head.append(node("h2", foodOnly ? "Food & matcha" : fromDay && !nearbyDay ? "Saved options" : "Saved places", "section-title"));
   if (editIdea) {
     const add = node("button", "Save an idea", "primary");
     add.id = "add-idea";
@@ -38,10 +40,16 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
     head.append(add);
   }
   section.append(head);
+  if (foodOnly) {
+    section.append(node("p", "Prices and queue risk are planning guides. Wait caps are your preferences.", "muted"),
+      link("Search restaurants by area", "#places-discover" + (fromDay ? "-" + fromDay.date : ""), "action"));
+  }
+  const foodCategories = new Set(["Food", "Ramen", "Sushi", "Japanese food", "Matcha", "Market"]);
+  const library = foodOnly ? trip.places.filter((place) => foodCategories.has(place.category)) : trip.places;
   const ideas = new Map(trip.ideas?.map((idea) => [idea.id, idea]));
   const pageSize = 8;
   let displayLimit = pageSize;
-  const day = fromDay ?? today;
+  const day = nearbyDay ?? fromDay ?? today;
   const nearby = nearbyPlaces(trip, day);
   const controls = node("div", "", "explore-filters");
   const search = node("input");
@@ -61,12 +69,16 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
     select.addEventListener("change", () => { state[key] = select.value; displayLimit = pageSize; render(); });
     return select;
   };
-  const values = (field: PlaceFilter) => [...new Set(trip.places.map((place) => place[field]).filter((value): value is string => Boolean(value)))].sort();
+  const values = (field: PlaceFilter) => [...new Set(library.map((place) => place[field]).filter((value): value is string => Boolean(value)))].sort();
   const inputs = {
     city: filterBy("city", "Cities", values("city")),
     neighborhood: filterBy("neighborhood", "Neighborhoods", values("neighborhood")),
     category: filterBy("category", "Categories", values("category")),
-    status: filterBy("status", "Statuses", ["Priority", "Scheduled", "Unscheduled", "Visited", "Unvisited"]),
+    priority: filterBy("priority", "Priorities", values("priority")),
+    cost: filterBy("cost", "Price bands", values("cost")),
+    queueRisk: filterBy("queueRisk", "Queue risks", values("queueRisk")),
+    reservationRequirement: filterBy("reservationRequirement", "Booking policies", values("reservationRequirement")),
+    status: filterBy("status", "Statuses", ["Priority", "Scheduled", "Unscheduled", "Booked", "Visited", "Unvisited", "Skipped", "Moved"]),
   };
   const nearbyFilter = node("label", "", "nearby-toggle");
   const proximity = node("input");
@@ -95,6 +107,13 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
   const results = node("p", "", "muted");
   results.setAttribute("aria-live", "polite");
   const body = node("div");
+  const plansByPlace = new Map<string, typeof trip.activities>();
+  for (const activity of trip.activities) {
+    if (!activity.place) continue;
+    const entries = plansByPlace.get(activity.place) ?? [];
+    entries.push(activity);
+    plansByPlace.set(activity.place, entries);
+  }
   const allCities = link("See all cities", "#places-ideas", "action");
   const resultsRow = node("div", "", "explore-results");
   resultsRow.append(results, allCities);
@@ -121,15 +140,19 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
 
   function render() {
     const query = search.value.trim().toLowerCase();
-    const visible = trip.places.filter((place) => {
-      const planned = trip.activities.some((plan) => plan.place === place.id && scheduled(plan));
+    const visible = library.filter((place) => {
+      const plans = plansByPlace.get(place.id) ?? [];
+      const planned = plans.some(scheduled);
       const visited = trip.visited.includes(place.id);
       const statuses = [planned ? "Scheduled" : "Unscheduled", visited ? "Visited" : "Unvisited"];
       if (place.priority) statuses.push("Priority");
+      if (plans.some((plan) => plan.state === "booked" || plan.status === "Booked")) statuses.push("Booked");
+      if (plans.some((plan) => plan.state === "skipped")) statuses.push("Skipped");
+      if (plans.some((plan) => plan.moved)) statuses.push("Moved");
       return placeFilters.every((key) => !inputs[key].value || inputs[key].value === place[key]) &&
         (!inputs.status.value || statuses.includes(inputs.status.value)) &&
         (!proximity.checked || nearby.includes(place)) &&
-        [place.title, place.japanese, place.neighborhood, place.notes, place.category, place.wishlist?.join(" ")]
+        [place.title, place.branch, place.japanese, place.city, place.neighborhood, place.notes, place.category, place.subcategory, place.wishlist?.join(" ")]
           .filter(Boolean).join(" ").toLowerCase().includes(query);
     });
     results.textContent = visible.length + (visible.length === 1 ? " saved place" : " saved places");
@@ -137,7 +160,7 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
     const map = state.mode === "map";
     all.setAttribute("aria-pressed", String(!inputs.status.value));
     unscheduled.setAttribute("aria-pressed", String(inputs.status.value === "Unscheduled"));
-    const filterLabels = [inputs.city.value, inputs.neighborhood.value, inputs.category.value,
+    const filterLabels = [...placeFilters.map((key) => inputs[key].value),
       inputs.status.value !== "Unscheduled" ? inputs.status.value : "", proximity.checked ? "Nearby" : ""].filter(Boolean);
     advanced.querySelector("summary")!.textContent = ["Filters", ...filterLabels].join(" · ");
     mapButton.setAttribute("aria-pressed", String(map));
@@ -154,15 +177,19 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
     if (map) {
       const stops = visible.flatMap((place): RouteStop[] => {
         const query = place.address ?? place.map;
-        return query ? [{ id: place.id, number: "○", kind: "optional", title: place.title, query, pin: place.pin }] : [];
+        return query ? [{ id: place.id, number: "○", kind: "optional", title: place.title, query, pin: place.pin, coordinates: place.coordinates }] : [];
       });
       if (stops.length) body.append(routePanel({ stops, nearby: [], config: maps, onSelect: () => {} }).section);
       if (stops.length !== visible.length) body.append(node("p", "Turn off Map to see ideas without a location.", "muted"));
       return;
     }
     const groups = new Map<string, Place[]>();
-    const order = (place: Place) => place.id === state.recentPlace ? 0 : ideas.has(place.id) ? 1 : 2;
-    for (const place of visible.sort((a, b) => order(a) - order(b)).slice(0, displayLimit)) {
+    const order = (place: Place) => place.id === placeId || place.id === state.recentPlace ? 0 : ideas.has(place.id) ? 1 : 2;
+    const cityOrder = ["Tokyo", "Hakone", "Kyoto", "Nara", "Osaka"];
+    const cityRank = (place: Place) => cityOrder.indexOf(place.city ?? "");
+    const byArea = (a: Place, b: Place) => cityRank(a) - cityRank(b) ||
+      a.neighborhood.localeCompare(b.neighborhood) || a.title.localeCompare(b.title);
+    for (const place of visible.sort((a, b) => order(a) - order(b) || byArea(a, b)).slice(0, displayLimit)) {
       const city = place.city ?? "Other places";
       const group = groups.get(city);
       if (group) group.push(place);
@@ -172,16 +199,19 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
       const group = node("section", "", "place-group");
       group.append(node("h3", city, "subheading"));
       for (const place of places) {
-        const plans = trip.activities.filter((plan) => plan.place === place.id && scheduled(plan));
-        const optionalPlan = trip.activities.find((plan) => plan.place === place.id && plan.madeOptional);
+        const placePlans = plansByPlace.get(place.id) ?? [];
+        const plans = placePlans.filter(scheduled);
+        const optionalPlan = placePlans.find((plan) => plan.madeOptional && !plan.state);
+        const skippedPlan = placePlans.find((plan) => plan.state === "skipped");
         const visited = trip.visited.includes(place.id);
         const item = node("article", "", "place-list-item");
         const idea = ideas.get(place.id);
-        if (idea) {
-          item.id = "idea-" + place.id;
-          item.tabIndex = -1;
-        }
-        const label = [place.neighborhood, place.category, place.priority, visited ? "Visited" : ""].filter(Boolean).join(" · ");
+        item.id = (idea ? "idea-" : "place-") + place.id;
+        item.tabIndex = -1;
+        const label = [place.neighborhood, place.category, place.subcategory, place.priority,
+          visited ? "Visited" : "", plans.some((plan) => plan.state === "booked") ? "Marked booked" : "",
+          skippedPlan && !plans.length ? "Skipped" : "", place.verification === "Needs verification" ? "Research lead" : ""]
+          .filter(Boolean).join(" · ");
         const intro = node("div", "", "stop-intro");
         const copy = node("div");
         if (label) copy.append(node("p", label, "eyebrow"));
@@ -195,7 +225,13 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
         if (idea?.url) actions.append(savedPlaceLink(idea.url));
         for (const plan of plans) actions.append(link("On " + formatDate(plan.date, routeDate), "#day-" + plan.date, "action"));
         if (optionalPlan && !plans.length) actions.append(link("Optional on " + formatDate(optionalPlan.date, routeDate), "#day-" + optionalPlan.date, "action"));
-        if (edit && !plans.length && !optionalPlan) {
+        if (skippedPlan && edit) {
+          const restore = node("button", "Change skipped stop", "action");
+          restore.addEventListener("click", () => edit({ action: "move", activity: skippedPlan.id, date: skippedPlan.date,
+            title: skippedPlan.title, period: skippedPlan.period }));
+          actions.append(restore);
+        }
+        if (edit && !plans.length && !optionalPlan && !skippedPlan) {
           const add = node("button", "Add to a day", "action");
           add.setAttribute("aria-label", "Add " + place.title + " to a day");
           add.addEventListener("click", () => edit({ action: "add", place: place.id,
@@ -223,7 +259,11 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
           actions.append(mark);
         }
         if (actions.childElementCount) item.append(actions);
-        if (!idea) item.append(details("Place details", placeInfo(place, trip)));
+        if (!idea) {
+          const info = details("Place details", placeInfo(place, trip));
+          info.open = place.id === placeId;
+          item.append(info);
+        }
         group.append(item);
       }
       body.append(group);

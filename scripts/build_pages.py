@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILES = ("index.html", "styles.css", "fuji.webp", *(f"photos/{name}.jpg" for name in
                 ("sensoji", "meiji", "kiyomizu", "fushimi", "dotonbori", "nara", "lake-ashi")))
-MODULES = ("api", "chat", "explore", "ideas", "journey", "locations", "maps", "models", "planner", "restaurants", "route-review", "schedule", "ui")
+MODULES = ("api", "chat", "explore", "ideas", "journey", "locations", "maps", "models", "planner", "restaurants", "route-review", "schedule", "trip-guides", "ui")
 
 
 def main():

@@ -1,13 +1,15 @@
-import { periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type TravelMode, type Trip } from "./models.js";
+import { fixedActivity, periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type SavePlan, type TravelMode, type Trip } from "./models.js";
 import type { EditIdea } from "./ideas.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
 import { details, directions, displayTimes, formatDate, formatTime, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 import { routePanel, type RouteStop } from "./maps.js";
 import { stopThumbnail } from "./locations.js";
 import { reviewDay } from "./route-review.js";
+import { trainingPanel } from "./trip-guides.js";
 
-export const fixed = (plan: Activity) => Boolean(plan.booking) || plan.status === "Booked" || plan.flexibility === "Fixed reservation";
-export const scheduled = (plan: Activity) => !["Canceled", "Optional"].includes(plan.status);
+export const fixed = fixedActivity;
+export const scheduled = (plan: Activity) => plan.state !== "skipped" &&
+  (plan.state === "booked" || plan.state === "planned" || !["Canceled", "Optional"].includes(plan.status));
 export const dayCity = (day: Pick<Day, "city">) => day.city.split(/ · | → /)[0];
 
 function previousDate(date: string) {
@@ -22,18 +24,20 @@ interface DayOptions {
   maps?: MapConfig;
   edit?: Edit;
   editIdea?: EditIdea;
+  change?: SavePlan;
   print?: boolean;
 }
 
 function hotelStop(hotel: Booking, kind: "start" | "finish", label: string): HotelStop {
   return { id: kind, title: hotel.title, query: hotel.address ?? hotel.title, kind: "hotel", number: "H",
-    inTimeline: true, label, hotel };
+    inTimeline: true, label, hotel, coordinates: hotel.coordinates };
 }
 
 export function nearbyPlaces(trip: Trip, day?: Day) {
   if (!day) return [];
   return trip.places.filter((place) => day.nearby?.includes(place.id) ||
-    (place.city === dayCity(day) && day.neighborhoods?.some((name) => place.neighborhood.split(" / ").includes(name))));
+    (place.city && [dayCity(day), ...(day.areas ?? [])].includes(place.city) &&
+      day.neighborhoods?.some((name) => place.neighborhood === name || place.neighborhood.split(" / ").includes(name))));
 }
 
 function upcoming(trip: Trip, day: Day, plans: Activity[]) {
@@ -56,8 +60,13 @@ function transportRow(label: string, destination?: string, origin?: string, mode
 function placeFacts(place: Place) {
   const facts = node("div", "", "place-facts");
   for (const [name, value] of [
-    ["Address", place.address], ["Hours", place.hours], ["Price", place.price],
+    ["Branch", place.branch], ["Type", place.subcategory], ["Cuisine", place.cuisine],
+    ["Address", place.address], ["Listed hours", place.hours && [place.hours, place.timezone].filter(Boolean).join(" · ")],
+    ["Price guide", place.price ?? place.cost], ["Visit estimate", place.duration],
+    ["Queue risk", place.queueRisk], ["Our wait limit", place.waitCap],
     ["Reservations", place.reservation], ["Look for", place.wishlist?.join(" · ")],
+    ["Try", place.order], ["Conditions", place.conditions], ["Walking", place.walking],
+    ["Verification", [place.verification, place.verifiedOn && formatDate(place.verifiedOn)].filter(Boolean).join(" · ")],
     ["Notes", place.personalNotes],
   ]) if (value) {
     const row = node("p");
@@ -72,6 +81,8 @@ function placeFacts(place: Place) {
     facts.append(photo);
   }
   if (place.url) facts.append(link("Official information", place.url, "action"));
+  if (place.bookingUrl) facts.append(link("Check booking options", place.bookingUrl, "action"));
+  for (const source of place.sources ?? []) facts.append(link(source.title, source.url, "action"));
   return facts;
 }
 
@@ -86,6 +97,10 @@ export function placeInfo(place: Place, trip: Trip) {
   info.append(placeFacts(place));
   const refs = trip.references.filter((ref) => ref.place === place.id);
   for (const ref of refs) info.append(link(ref.title, ref.url, "action"));
+  for (const id of place.alternatives ?? []) {
+    const alternative = trip.places.find((entry) => entry.id === id);
+    if (alternative) info.append(link("Alternative · " + alternative.title, "#place-" + id, "action"));
+  }
   return info;
 }
 
@@ -106,15 +121,20 @@ function finishRow(stop: HotelStop, print: boolean) {
   return item;
 }
 
-export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = false }: DayOptions = {}) {
+export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, print = false }: DayOptions = {}) {
   const section = node("article", "", "day-sheet");
   section.id = print ? "print-" + day.date : "day-" + day.date;
   const plans = trip.activities.filter((plan) => plan.date === day.date && plan.status !== "Canceled");
-  const ordered = periods.flatMap((period) => plans.filter((plan) => plan.period === period && scheduled(plan)));
-  const optional = plans.filter((plan) => plan.status === "Optional" &&
+  const ordered = periods.flatMap((period) => {
+    const stops = plans.filter((plan) => plan.period === period && scheduled(plan));
+    if (!day.protected?.some((window) => window.period === period)) return stops;
+    return [...stops.filter(fixed), ...stops.filter((plan) => !fixed(plan))];
+  });
+  const skipped = plans.filter((plan) => plan.state === "skipped");
+  const optional = plans.filter((plan) => plan.status === "Optional" && !plan.state &&
     !ordered.some((entry) => entry.place && entry.place === plan.place));
   const placeFor = (plan: Activity) => trip.places.find((place) => place.id === plan.place);
-  const queryFor = (plan: Activity) => plan.map ?? placeFor(plan)?.map ?? placeFor(plan)?.address;
+  const queryFor = (plan: Activity) => plan.map ?? placeFor(plan)?.address ?? placeFor(plan)?.map;
   const booked = ordered.filter(fixed);
   const hotel = hotelForNight(trip, day.date);
   const start = hotelForNight(trip, previousDate(day.date));
@@ -156,7 +176,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
     facts.append(key);
   } else {
     const pace = node("div");
-    pace.append(node("span", "Pace", "eyebrow"), node("strong", "Flexible day"));
+    pace.append(node("span", "Pace", "eyebrow"), node("strong", day.pace ?? "Flexible day"));
     facts.append(pace);
   }
   head.append(facts);
@@ -171,12 +191,33 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
       quick.append(add);
     }
     if (japanDay) quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
+    if (day.training) {
+      const workout = node("button", "Training", "action");
+      workout.addEventListener("click", () => {
+        setMode("timeline");
+        section.querySelector<HTMLElement>(".training-panel")?.focus();
+      });
+      quick.append(workout);
+    }
     quick.append(link("Saved options", "#places-options-" + day.date, "action"));
     section.append(quick);
   }
   const luggage = trip.luggage.find((item) => item.date === day.date);
-  if (!print) section.append(reviewDay(ordered, queryFor, fixed));
-  if (luggage) section.append(details("Luggage · " + luggage.title, node("p", luggage.notes)));
+  const logistics = day.logistics?.map(({ title, notes, url }) => {
+    const row = node("div", "", "guide-entry");
+    row.append(node("strong", title), node("p", displayTimes(notes)));
+    if (url) row.append(link("Official information", url, "action"));
+    return row;
+  }) ?? [];
+  if (luggage) logistics.push(node("p", luggage.title + " · " + luggage.notes, "guide-entry"));
+  if (leg && day.logistics && leg.status !== "Booked") {
+    const transfer = node("div", "", "guide-entry");
+    transfer.append(node("strong", leg.title), node("p", displayTimes(leg.notes)));
+    if (leg.destination) transfer.append(directions(leg.destination, leg.origin, leg.mode, "Check route"));
+    if (leg.url) transfer.append(link("Operator information", leg.url, "action"));
+    logistics.unshift(transfer);
+  }
+  if (logistics.length) section.append(details("Logistics", ...logistics));
   for (const warning of scheduleWarnings(trip, day)) section.append(node("p", warning, "notice"));
 
   const layout = node("div", "", "day-layout");
@@ -186,14 +227,14 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
   const timeline = node("ol", "", "timeline");
   const timelineRows = new Map<string, HTMLLIElement>();
   const routeStops: RouteStop[] = [];
-  const nearby = nearbyPlaces(trip, day).filter((place) => !ordered.some((plan) => plan.place === place.id));
+  const nearby = nearbyPlaces(trip, day).filter((place) => ![...ordered, ...skipped].some((plan) => plan.place === place.id));
   if (starting) {
     const row = finishRow(starting, print);
     timeline.append(row);
     timelineRows.set(starting.id, row);
     routeStops.push(starting);
   }
-  if (leg && leg.status !== "Booked") timeline.append(transportRow(leg.title, leg.destination, leg.origin, leg.mode, leg.notes));
+  if (leg && leg.status !== "Booked" && !day.logistics) timeline.append(transportRow(leg.title, leg.destination, leg.origin, leg.mode, leg.notes));
   let previous = starting?.query;
   let predecessor = starting?.id;
   let number = 0;
@@ -202,7 +243,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
     const query = queryFor(plan);
     const place = placeFor(plan);
     const hint = day.legs?.find(({ to, from }) => to === plan.id && (!from || from === predecessor));
-    if (query && previous && query !== previous && !fixed(plan)) {
+    if (query && previous && query !== previous && (!fixed(plan) || plan.status === "Fixed event")) {
       const connector = transportRow(hint?.label ?? "On to " + (place?.title ?? plan.title), query, previous, hint?.mode, hint?.estimate);
       if (!hint) connector.classList.add("timeline-connector");
       timeline.append(connector);
@@ -217,10 +258,12 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
     item.append(node("span", String(number), "timeline-index" + (fixed(plan) ? " fixed" : "")));
     const meta = node("p", [plan.time ? formatTime(plan.time) : plan.period, place?.neighborhood, plan.durationEstimate ??
       (plan.durationMinutes ? plan.durationMinutes + " min" : "")].filter(Boolean).join(" · "), "stop-time");
-    if (fixed(plan) || plan.status === "Needs booking" || next === plan) {
-      meta.append(node("span", fixed(plan) ? "Fixed" : plan.status === "Needs booking" ? "Needs booking" : "Next up", "commitment"));
-    }
+    const label = plan.status === "Fixed event" ? "Fixed event" : fixed(plan) ? "Booked" : plan.state === "booked"
+      ? "Marked booked" : plan.status === "Needs booking" ? "Needs booking" : "Proposed";
+    meta.append(node("span", label, "commitment"));
+    if (plan.moved) meta.append(node("span", "Moved", "commitment"));
     if (plan.priority) meta.append(node("span", "Priority", "commitment priority"));
+    if (next === plan) meta.append(node("span", "Next up", "commitment"));
     const intro = node("div", "", "stop-intro");
     const text = node("div");
     text.append(meta, node("h4", displayTimes(plan.title)));
@@ -238,11 +281,12 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
         show.addEventListener("click", () => { selectStop(plan.id); setMode("route"); });
         actions.append(show);
       }
-      routeStops.push({ id: plan.id, number: String(number), kind: "planned", query, title: displayTimes(plan.title), inTimeline: true, pin: place?.pin });
+      routeStops.push({ id: plan.id, number: String(number), kind: "planned", query, title: displayTimes(plan.title), inTimeline: true, pin: place?.pin, coordinates: place?.coordinates });
       previous = query;
       predecessor = plan.id;
     }
     if (plan.booking) actions.append(link("Booking details", "#booking-" + plan.booking, "action"));
+    if (plan.url) actions.append(link("Official information", plan.url, "action"));
     if (!print && place?.id.startsWith("idea:") && place.url) actions.append(savedPlaceLink(place.url));
     if (!print && !fixed(plan) && edit) {
       const move = node("button", "Change plan", "action");
@@ -255,19 +299,21 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
     timeline.append(item);
     timelineRows.set(plan.id, item);
   }
-  if (optional.length || nearby.length || !ordered.length || !ordered.some((plan) => plan.period === "Evening")) {
+  if (day.downtime || optional.length || nearby.length || !ordered.length || !ordered.some((plan) => plan.period === "Evening")) {
     const freedom = node("li", "", "journey-stop flexible-stop");
     freedom.append(node("span", "○", "timeline-index flexible"), node("p", ordered.length && !ordered.some((plan) => plan.period === "Evening") ? "Evening · Flexible" : "Flexible", "stop-time"),
-      node("h4", "Leave time to explore"), node("p", "Take a break or pick something nearby if you feel like it.", "stop-description"));
+      node("h4", day.downtime ? "Leave time to rest" : "Leave time to explore"),
+      node("p", day.downtime ?? "Take a break or pick something nearby if you feel like it.", "stop-description"));
     if (optional.length && !print) {
       const ideas = node("ul", "", "inline-ideas");
       for (const plan of optional) {
         const item = node("li");
         item.append(node("strong", plan.title), node("p", plan.notes));
+        if (plan.url) item.append(link("Official information", plan.url, "action"));
         const query = queryFor(plan);
         if (query) item.append(directions(query));
         if (edit) {
-          const move = node("button", plan.madeOptional ? "Change plan" : "Move idea", "action");
+          const move = node("button", "Change plan", "action");
           move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
           item.append(move);
         }
@@ -277,7 +323,19 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
       alternatives.id = "day-optional-ideas";
       freedom.append(alternatives);
     }
-    if (nearby.length && !print) freedom.append(link("Explore saved places nearby →", "#places-near-" + day.date, "action"));
+    if (nearby.length && !print) {
+      const picks = day.nearby?.flatMap((id) => nearby.find((place) => place.id === id) ?? []).slice(0, 8);
+      if (picks?.length) {
+        const shortlist = node("ul", "", "nearby-shortlist");
+        for (const place of picks) {
+          const row = node("li");
+          row.append(link(place.title, "#place-" + place.id), node("span", place.neighborhood, "muted"));
+          shortlist.append(row);
+        }
+        freedom.append(details("Nearby picks", shortlist));
+      }
+      freedom.append(link("Explore saved places nearby →", "#places-near-" + day.date, "action"));
+    }
     timeline.append(freedom);
   }
   if (ending) {
@@ -290,6 +348,24 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
     if (ending.query !== starting?.query) routeStops.push(ending);
   }
   main.append(timeline);
+  if (skipped.length && !print) {
+    const list = node("ul", "", "inline-ideas");
+    for (const plan of skipped) {
+      const row = node("li");
+      row.append(node("strong", plan.title));
+      if (edit) {
+        const restore = node("button", "Change skipped stop", "action");
+        restore.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date,
+          period: plan.period, title: plan.title }));
+        row.append(restore);
+      }
+      list.append(row);
+    }
+    main.append(details("Skipped (" + skipped.length + ")", list));
+  }
+  const training = trainingPanel(day, change, print);
+  if (training) main.append(training);
+  if (!print) main.append(reviewDay(ordered, queryFor, fixed, (plan) => placeFor(plan)?.coordinates));
   layout.append(main);
   section.append(layout);
 
@@ -307,11 +383,13 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, print = fa
 
   if (!print) {
     const seen = new Set(routeStops.map((stop) => stop.query));
-    const alternatives: RouteStop[] = [...optional.map((idea) => ({ id: idea.id, title: idea.title, map: queryFor(idea), pin: placeFor(idea)?.pin })), ...nearby]
+    const mapPicks = day.nearby?.length
+      ? day.nearby.flatMap((id) => nearby.find((place) => place.id === id) ?? []) : nearby;
+    const alternatives: RouteStop[] = [...optional.map((idea) => ({ id: idea.id, title: idea.title, map: queryFor(idea), pin: placeFor(idea)?.pin, coordinates: placeFor(idea)?.coordinates })), ...mapPicks.map((place) => ({ ...place, map: place.address ?? place.map }))]
       .flatMap((place): RouteStop[] => {
         if (!place.map || seen.has(place.map)) return [];
         seen.add(place.map);
-        return [{ id: "near-" + place.id, title: place.title, number: "○", kind: "optional", query: place.map, pin: place.pin }];
+        return [{ id: "near-" + place.id, title: place.title, number: "○", kind: "optional", query: place.map, pin: place.pin, coordinates: place.coordinates }];
       });
     route = routePanel({ stops: routeStops, nearby: alternatives, config: maps, area: dayCity(day), onSelect: selectStop, onShow: (id) => {
       setMode("timeline");

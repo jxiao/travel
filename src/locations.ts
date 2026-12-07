@@ -1,6 +1,6 @@
 import { icon, link, node } from "./ui.js";
 
-export type Coordinates = [latitude: number, longitude: number];
+import type { Coordinates } from "./models.js";
 
 interface Landmark {
   match: RegExp;
@@ -35,6 +35,17 @@ const landmarks: Landmark[] = [
   { match: /azabudai hills|teamlab borderless/i, coordinates: [35.66056, 139.74028] },
   { match: /shimokitazawa/i, coordinates: [35.66160556, 139.6665611] },
   { match: /shinjuku station/i, coordinates: [35.69056, 139.69944] },
+  // Coordinates from the linked public landmark records.
+  // https://en.wikipedia.org/wiki/John_F._Kennedy_International_Airport
+  { match: /john f\. kennedy international airport/i, coordinates: [40.63972, -73.77889] },
+  // https://en.wikipedia.org/wiki/Itami_Airport
+  { match: /osaka itami airport/i, coordinates: [34.78444, 135.43917] },
+  // https://en.wikipedia.org/wiki/Tokyo_Metropolitan_Government_Building
+  { match: /tokyo metropolitan government building/i, coordinates: [35.68972, 139.69222] },
+  // https://en.wikipedia.org/wiki/Odawara_Station
+  { match: /odawara station/i, coordinates: [35.25639, 139.15500] },
+  // https://en.wikipedia.org/wiki/Kintetsu_Nara_Station
+  { match: /kintetsu[- ]nara station/i, coordinates: [34.6844361, 135.8274194] },
 ];
 
 export function locationCoordinates(query: string) {

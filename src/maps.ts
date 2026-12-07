@@ -1,4 +1,4 @@
-import type { MapConfig } from "./models.js";
+import type { Coordinates, MapConfig } from "./models.js";
 import { locationCoordinates } from "./locations.js";
 import { directions, link, node } from "./ui.js";
 
@@ -21,6 +21,7 @@ export interface RouteStop {
   query: string;
   inTimeline?: boolean;
   pin?: boolean;
+  coordinates?: Coordinates;
 }
 
 interface RouteOptions {
@@ -43,7 +44,7 @@ const areaCenters = new Map<string, [number, number]>([
 
 function previewMap(entries: RouteStop[], onSelect: (id: string) => void, area?: string) {
   const located = entries.flatMap((stop) => {
-    const coordinate = stop.pin !== false && locationCoordinates(stop.query);
+    const coordinate = stop.pin !== false && (stop.coordinates ?? locationCoordinates(stop.query));
     return coordinate ? [{ stop, coordinate }] : [];
   });
   const center = area ? areaCenters.get(area) : undefined;
@@ -227,7 +228,7 @@ export function routePanel({ stops, nearby, config, onSelect, onShow, area }: Ro
     const resolved = [];
     for (const stop of candidates) {
       if (version !== generation) return;
-      const position = await locate(stop.query, Geocoder);
+      const position = stop.coordinates ? { lat: stop.coordinates[0], lng: stop.coordinates[1] } : await locate(stop.query, Geocoder);
       if (position) resolved.push({ stop, position });
     }
     if (version !== generation) return;
