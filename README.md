@@ -74,7 +74,8 @@ The [Render Blueprint](render.yaml) creates a Docker web service on Starter with
 - Use **Trip → Planning checklist** to complete or reopen shared tasks, and **Change plan** on a flexible stop to make it optional or flag it as a priority. **Review this day** shows the resulting schedule and, when the stops have known coordinates, can suggest a shorter order to compare in Maps.
 - Update the private seed files for booking details, checklist items and references. Validate the files and back up the seed directory and SQLite database separately.
 - For a large trip that exceeds D1’s SQL statement limit, use `prepare_worker.py seed --data-dir /path/to/private-trips --d1-query TRIP_ID`. The resulting private `var/cloudflare/seed-request.json` is a bound request for the authenticated D1 query API. It updates that trip document and leaves the catalog and shared edits in place.
-- Use **Trip → Print itinerary** for an offline copy with itinerary addresses. The website does not cache private records for offline use.
+- Open **Trip → Offline access** on the hosted app to save a read-only copy, including saved places and bookings. It stays on the device, encrypted with the offline passphrase you set. Replace it after itinerary changes. Online directions and shared edits need a connection. Use **Print itinerary** for a paper or PDF copy.
+- On iPhone, open the trip in Safari and choose **Share → Add to Home Screen**. Open Travel Journal from the icon before signing in and saving the offline copy, so the installed app has its own saved copy.
 
 ### Enable trip chat
 

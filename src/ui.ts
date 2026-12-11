@@ -81,6 +81,24 @@ export function savedPlaceLink(url: string) {
   return link(label, url, "action");
 }
 
+export function addressTools(address: string) {
+  const actions = node("div", "", "stop-actions address-tools");
+  const copy = node("button", "Copy address", "action");
+  const status = node("span", "", "muted");
+  status.setAttribute("role", "status");
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      status.textContent = "Address copied.";
+    } catch {
+      status.textContent = "Select the address above to copy it.";
+    }
+  });
+  const params = new URLSearchParams({ daddr: address });
+  actions.append(copy, link("Apple Maps", "https://maps.apple.com/?" + params, "action"), status);
+  return actions;
+}
+
 export function details(label: string, ...children: (Node | string)[]) {
   const element = node("details");
   element.append(node("summary", label), ...children);

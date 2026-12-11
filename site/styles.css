@@ -57,6 +57,9 @@ button.action { display: inline-flex; align-items: center; background: transpare
 .trip-picker select { min-height: 38px; font-size: .86rem; max-width: 150px; }
 main.wrap { padding-block: 28px 70px; }
 #status:not(:empty), #service-status:not(:empty) { margin: 10px 0; color: var(--muted); }
+#plan-status { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) 20px auto; z-index: 10; max-width: calc(100% - 32px); }
+#plan-status:not(:empty) { background: var(--accent); color: white; border-radius: 8px; padding: 11px 16px; box-shadow: 0 4px 16px #13241935; }
+#open-offline { display: inline-flex; align-items: center; min-height: 44px; margin-block: 8px; }
 .skip, .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .skip:focus { z-index: 6; width: auto; height: auto; margin: 8px; clip-path: none; background: var(--paper); padding: 10px; }
 .hero {
@@ -170,11 +173,21 @@ dialog { color: var(--ink); background: var(--paper); width: min(490px, calc(100
 dialog::backdrop { background: #13241991; }
 dialog form { display: grid; gap: 12px; }
 dialog h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
+#plan-actions { border-top: 1px solid var(--line); padding-top: 9px; }
+#offline.panel > h2 { display: none; }
+#offline .action { display: inline-flex; align-items: center; min-height: 44px; margin-right: 14px; }
+.offline-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.offline-form label { display: grid; gap: 4px; }
+.offline-form input { min-height: 44px; width: min(250px, 100%); border: 1px solid var(--line); border-radius: 6px; padding: 8px 11px; background: var(--paper); }
+.offline-form [role="status"] { flex-basis: 100%; }
+.offline-form [role="status"]:empty { display: none; }
 #print-view { display: none; }
 @media (max-width: 760px) {
-  .wrap { width: calc(100% - 32px); }
+  .wrap { width: calc(100% - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right))); }
+  .top { padding-top: env(safe-area-inset-top); }
   .top .bar { min-height: 59px; }
-  main.wrap { padding-block: 17px 96px; }
+  main.wrap { padding-block: 17px calc(86px + env(safe-area-inset-bottom)); }
+  #plan-status { bottom: calc(67px + env(safe-area-inset-bottom)); }
   #sections {
     position: fixed; inset: auto 0 0; z-index: 8;
     display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0;
@@ -183,6 +196,9 @@ dialog h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
   #sections a { flex-direction: column; justify-content: center; gap: 3px; min-height: 57px; padding: 4px 0; border: 0; font-size: .75rem; }
   #sections a[aria-current] { background: var(--wash); }
   .day-controls { margin-bottom: 16px; }
+  .day-controls select { flex: 1; max-width: none; }
+  .day-controls .today-shortcut { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 44px; }
+  .today-shortcut[aria-current="date"] { font-weight: 750; text-decoration: none; }
   .day-title { margin-block: 6px 8px; }
   .day-facts { grid-template-columns: repeat(2,minmax(0,1fr)); font-size: .88rem; gap: 8px 13px; margin-top: 12px; }
   .day-heading { margin-bottom: 12px; }
@@ -192,6 +208,9 @@ dialog h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
   .route-panel { position: static; padding: 13px; }
   .map-selection { position: sticky; bottom: 62px; box-shadow: 0 3px 14px #22272028; }
   .timeline { margin-top: 16px; }
+  .stop-actions > :is(a, button) { min-height: 44px; }
+  .explore-view-controls .view-switch { flex-wrap: wrap; }
+  #edit-dialog, #idea-dialog { margin: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - env(safe-area-inset-top) - 16px); border-radius: 14px 14px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 @media print {
   body { background: white; }

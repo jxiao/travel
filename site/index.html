@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#244d38">
+  <meta name="apple-mobile-web-app-title" content="Travel Journal">
   <title>Travel Journal</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/travel-180.png">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="assets/planner.js"></script>
 </head>
@@ -36,7 +40,8 @@
     </section>
     <p id="service-status" role="status"></p>
     <p id="status" role="status">Loading itinerary…</p>
-    <p id="plan-status" class="visually-hidden" role="status"></p>
+    <p id="plan-status" role="status"></p>
+    <a id="open-offline" class="action" href="?offline=1" hidden>Open saved offline copy</a>
     <div id="content" tabindex="-1"></div>
   </main>
   <dialog id="trip-chat-dialog" aria-label="Ask Travel Journal">
@@ -50,13 +55,16 @@
       <label>Time of day<select name="period" aria-label="Time of day" required></select></label>
       <p id="edit-status" role="status"></p>
       <div class="dialog-actions"><button type="button" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save to itinerary</button></div>
-      <div class="plan-actions" id="plan-actions" hidden>
-        <button type="button" class="action" id="unschedule-idea" hidden>Take off this day</button>
-        <button type="button" class="action" id="optional-activity" hidden>Make optional</button>
-        <button type="button" class="action" id="include-activity" hidden>Put on the plan</button>
-        <button type="button" class="action" id="skip-activity" hidden>Skip this stop</button>
-        <button type="button" class="action" id="book-activity" hidden>Mark as booked</button>
-        <button type="button" class="action" id="priority-activity" hidden>Mark as priority</button>
+      <div id="plan-actions" hidden>
+        <p class="muted">Other ways to change this stop</p>
+        <div class="plan-actions">
+          <button type="button" class="action" id="unschedule-idea" hidden>Take off this day</button>
+          <button type="button" class="action" id="optional-activity" hidden>Make optional</button>
+          <button type="button" class="action" id="include-activity" hidden>Put on the plan</button>
+          <button type="button" class="action" id="skip-activity" hidden>Skip this stop</button>
+          <button type="button" class="action" id="book-activity" hidden>Mark as booked</button>
+          <button type="button" class="action" id="priority-activity" hidden>Mark as priority</button>
+        </div>
       </div>
     </form>
   </dialog>

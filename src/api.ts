@@ -1,4 +1,5 @@
 import type { Catalog } from "./models.js";
+import { forgetOfflineCopy } from "./offline.js";
 import { $, errorMessage } from "./ui.js";
 
 interface RuntimeConfig {
@@ -14,6 +15,12 @@ export interface Api {
   request<T>(path: string, options?: RequestInit): Promise<T>;
 }
 
+interface ConnectedApi {
+  api: Api;
+  catalog: Catalog;
+  hosted?: boolean;
+}
+
 class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
@@ -27,6 +34,7 @@ function apiClient(origin: string, authorization?: string, onUnauthorized?: () =
       try {
         response = await fetch(new URL("/api/" + path, origin), {
           ...options,
+          signal: options?.signal ?? AbortSignal.timeout(15_000),
           headers,
           cache: "no-store",
           redirect: "error",
@@ -46,7 +54,7 @@ function apiClient(origin: string, authorization?: string, onUnauthorized?: () =
 }
 
 async function readConfig(): Promise<RuntimeConfig | undefined> {
-  const response = await fetch("runtime.json", { cache: "no-store" });
+  const response = await fetch("runtime.json", { cache: "no-store", signal: AbortSignal.timeout(8_000) });
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error("The site configuration could not load.");
   const config: RuntimeConfig = await response.json();
@@ -102,6 +110,7 @@ function signedIn(origin: string, session: Session, catalog: Catalog) {
   button.onclick = async () => {
     if (!signingOut()) return;
     button.textContent = "Signing out…";
+    try { forgetOfflineCopy(); } catch { /* Storage may be disabled. */ }
     try {
       await api.request("session/logout", { method: "POST", headers: { "X-Travel-Edit": "1" }, signal: AbortSignal.timeout(4000) });
     } catch {
@@ -110,10 +119,10 @@ function signedIn(origin: string, session: Session, catalog: Catalog) {
       location.reload();
     }
   };
-  return { api, catalog };
+  return { api, catalog, hosted: true };
 }
 
-function signIn(apiOrigin: string, message = ""): Promise<{ api: Api; catalog: Catalog }> {
+function signIn(apiOrigin: string, message = ""): Promise<ConnectedApi> {
   const section = $("sign-in");
   const form = section.querySelector("form");
   const username = section.querySelector<HTMLInputElement>("#sign-in-user");
@@ -150,7 +159,7 @@ function signIn(apiOrigin: string, message = ""): Promise<{ api: Api; catalog: C
   });
 }
 
-export async function connectApi(): Promise<{ api: Api; catalog: Catalog }> {
+export async function connectApi(): Promise<ConnectedApi> {
   const config = await readConfig();
   if (config) {
     const origin = config.apiOrigin;

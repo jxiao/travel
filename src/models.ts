@@ -196,6 +196,7 @@ export interface Trip extends DateRange {
   bookings: Booking[];
   transport: Transport[];
   places: Place[];
+  recommendations?: string[];
   tasks: Task[];
   references: Reference[];
   luggage: (Titled & Dated & { notes: string })[];

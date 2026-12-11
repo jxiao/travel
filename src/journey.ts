@@ -1,7 +1,7 @@
 import { fixedActivity, periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type SavePlan, type TravelMode, type Trip } from "./models.js";
 import type { EditIdea } from "./ideas.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
-import { details, directions, displayTimes, formatDate, formatTime, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
+import { addressTools, details, directions, displayTimes, formatDate, formatTime, link, longDate, node, panel, routeDate, savedPlaceLink } from "./ui.js";
 import { routePanel, type RouteStop } from "./maps.js";
 import { stopThumbnail } from "./locations.js";
 import { reviewDay } from "./route-review.js";
@@ -72,6 +72,7 @@ function placeFacts(place: Place) {
     const row = node("p");
     row.append(node("strong", name + " · "), value);
     facts.append(row);
+    if (name === "Address" && place.address) facts.append(addressTools(place.address));
   }
   if (place.photo) {
     const photo = node("img");
@@ -182,7 +183,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
   head.append(facts);
   section.append(head);
   const japanDay = (day.timezone ?? trip.timezone) === "Asia/Tokyo";
-  if (!print && (editIdea || japanDay)) {
+  if (!print) {
     const quick = node("div", "", "day-quick-actions");
     if (editIdea) {
       const add = node("button", "Add a stop", "action");
@@ -191,6 +192,10 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
       quick.append(add);
     }
     if (japanDay) quick.append(link("Find food", "#places-restaurants-" + day.date, "action"));
+    const cities = new Set([dayCity(day), ...(day.areas ?? [])]);
+    if (trip.places.some((place) => cities.has(place.city ?? "") && trip.recommendations?.includes(place.id))) {
+      quick.append(link("Recommended picks", "#places-recommended-" + day.date, "action"));
+    }
     if (day.training) {
       const workout = node("button", "Training", "action");
       workout.addEventListener("click", () => {
@@ -250,7 +255,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
     }
     const item = node("li", "", "journey-stop");
     item.dataset.stop = plan.id;
-    if (!print && plan.id.startsWith("saved:")) {
+    if (!print) {
       item.id = "stop-" + plan.id;
       item.tabIndex = -1;
     }
@@ -440,7 +445,10 @@ export function itinerary(trip: Trip, today: Day | undefined, options: DayOption
     select.selectedIndex = index;
     prev.disabled = index === 0;
     next.disabled = index === trip.days.length - 1;
-    if (todayShortcut) todayShortcut.hidden = today?.date === day.date;
+    if (todayShortcut) {
+      if (today?.date === day.date) todayShortcut.setAttribute("aria-current", "date");
+      else todayShortcut.removeAttribute("aria-current");
+    }
     body.replaceChildren(dayView(trip, day, options));
   }
 
