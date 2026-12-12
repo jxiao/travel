@@ -1,8 +1,10 @@
+import { passkeys } from "./passkeys.js";
 import { authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
 import { answerTripQuestion } from "./chat.js";
 
 interface Env {
+  TRAVEL_PASSKEYS?: string;
   TRAVEL_DB: D1Database;
   TRAVEL_FRONTEND_ORIGIN: string;
   TRAVEL_ACCOUNTS?: string;
@@ -65,6 +67,12 @@ export default {
     if (!accounts.length) return json({ error: "Sign-in has not been configured." }, 503);
     try {
       const authorization = request.headers.get("Authorization");
+      if (env.TRAVEL_PASSKEYS === "1" && origin === env.TRAVEL_FRONTEND_ORIGIN && origin?.startsWith("https://") &&
+          path.startsWith("/api/passkeys/")) {
+        if (path === "/api/passkeys/support" && request.method === "GET") return json({ enabled: true });
+        if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+        return json(await passkeys(env.TRAVEL_DB, accounts, authorization, origin, path.slice("/api/passkeys/".length), await body(request)));
+      }
       if (path === "/api/session" || path === "/api/session/logout") {
         if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
         if (request.headers.get("X-Travel-Edit") !== "1") return json({ error: "Request not allowed." }, 403);
