@@ -1,0 +1,51 @@
+name: Deploy app shell to GitHub Pages
+on:
+  workflow_dispatch:
+    inputs:
+      api_origin:
+        description: Private API HTTPS origin (defaults to the repository variable)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package public files
+        env:
+          TRAVEL_API_ORIGIN: ${{ inputs.api_origin || vars.TRAVEL_API_ORIGIN }}
+        run: python3 scripts/build_pages.py --api-origin "$TRAVEL_API_ORIGIN"
+      - name: Check private API availability
+        continue-on-error: true
+        env:
+          TRAVEL_API_ORIGIN: ${{ inputs.api_origin || vars.TRAVEL_API_ORIGIN }}
+        run: |
+          set -eu
+          curl --fail --silent --show-error --max-time 15 --retry 2 --retry-delay 2             --output /dev/null "$TRAVEL_API_ORIGIN/healthz"
+          auth_status="$(curl --silent --show-error --max-time 15 --output /dev/null             --write-out '%{http_code}' --header 'Origin: https://jxiao.github.io' "$TRAVEL_API_ORIGIN/api/catalog")"
+          test "$auth_status" = 401
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+      - uses: actions/deploy-pages@v4
+        id: deployment

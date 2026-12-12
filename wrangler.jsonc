@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "travel-journal-api",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "TRAVEL_FRONTEND_ORIGIN": "https://jxiao.github.io"
+  },
+  "d1_databases": [
+    {
+      "binding": "TRAVEL_DB",
+      "database_name": "travel-journal",
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "worker/migrations"
+    }
+  ]
+}

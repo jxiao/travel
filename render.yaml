@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: travel-journal-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: itinerary-edits
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: TRAVEL_DB
+        value: /var/data/travel.sqlite3
+      - key: TRAVEL_DATA_DIR
+        value: /etc/secrets
+      - key: TRAVEL_FRONTEND_ORIGIN
+        sync: false
+      - key: TRAVEL_USER_ONE
+        sync: false
+      - key: TRAVEL_USER_TWO
+        sync: false
+      - key: TRAVEL_HASH_ONE
+        sync: false
+      - key: TRAVEL_HASH_TWO
+        sync: false
