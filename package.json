@@ -11,5 +11,8 @@
     "@types/google.maps": "3.58.1",
     "typescript": "5.9.3",
     "wrangler": "4.171.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.0"
   }
 }

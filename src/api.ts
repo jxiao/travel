@@ -1,3 +1,4 @@
+import { managePasskeys, signInWithPasskey, supported } from "./passkeys.js";
 import type { Catalog } from "./models.js";
 import { forgetOfflineCopy } from "./offline.js";
 import { $, errorMessage } from "./ui.js";
@@ -106,6 +107,7 @@ function signedIn(origin: string, session: Session, catalog: Catalog) {
   const api = apiClient(origin, authorization, () => {
     if (signingOut()) location.reload();
   });
+  void supported(apiClient(origin)).then(enabled => { if (enabled) managePasskeys(api); });
   button.hidden = false;
   button.onclick = async () => {
     if (!signingOut()) return;
@@ -134,16 +136,16 @@ function signIn(apiOrigin: string, message = ""): Promise<ConnectedApi> {
   status.textContent = message;
 
   return new Promise((resolve) => {
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    const passkey = $("passkey-login") as HTMLButtonElement;
+    const anonymous = apiClient(apiOrigin);
+    void supported(anonymous).then(enabled => { passkey.hidden = !enabled; });
+    type Login = Session & { catalog: Catalog };
+    const finish = async (login: () => Promise<Login>) => {
       if (submit.disabled) return;
       status.textContent = "";
-      submit.disabled = true;
+      submit.disabled = passkey.disabled = true;
       try {
-        const api = apiClient(apiOrigin, basicAuth(username.value, password.value));
-        const { catalog, token, expiresAt } = await api.request<Session & { catalog: Catalog }>("session", {
-          method: "POST", headers: { "X-Travel-Edit": "1" },
-        });
+        const { catalog, token, expiresAt } = await login();
         const session = { token, expiresAt };
         saveSession(apiOrigin, session);
         form.reset();
@@ -152,8 +154,15 @@ function signIn(apiOrigin: string, message = ""): Promise<ConnectedApi> {
       } catch (error) {
         status.textContent = errorMessage(error);
       } finally {
-        submit.disabled = false;
+        submit.disabled = passkey.disabled = false;
       }
+    };
+    passkey.onclick = () => finish(() => signInWithPasskey<Login>(anonymous));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      void finish(() => apiClient(apiOrigin, basicAuth(username.value, password.value)).request<Login>("session", {
+        method: "POST", headers: { "X-Travel-Edit": "1" },
+      }));
     });
     section.hidden = false;
   });

@@ -43,6 +43,19 @@ Use the Cloudflare Free plans and keep GitHub Pages as the frontend. Enable your
 
 [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 recovery](https://developers.cloudflare.com/d1/reference/time-travel/)
 
+### Optional web passkeys
+
+The Worker enables passkeys only when `TRAVEL_PASSKEYS` equals `"1"`. Password sign-in remains available. The frontend uses the native WebAuthn JSON APIs when available. The browser or OS chooses the verification method. The offline copy still uses its own passphrase.
+
+For an existing installation:
+
+1. Review and merge the app changes. Use Node 24 and run `npm ci && npm run typecheck && npm run build`. To run the local virtual-authenticator check, install Python Playwright and Chromium, then run `python3 scripts/test_passkeys.py`.
+2. Verify that your deployment configuration uses the existing private database ID and the exact trusted HTTPS Pages origin in `TRAVEL_FRONTEND_ORIGIN`. Its hostname is the relying-party ID. All pages under that origin share the browser security boundary. Keep this hostname stable once travelers enroll.
+3. Run **Deploy app shell to GitHub Pages** with the existing Worker HTTPS origin. The pasted recommendation form works with the existing Worker. To stage passkeys, use a separate Worker, D1 database and HTTPS frontend with fictional data. Apply the migrations there and test enrollment, sign-in and removal for both accounts on the intended devices.
+4. For an approved production rollout, export the existing database to private storage and review the pending migrations. Run `npm exec -- wrangler d1 migrations apply travel-journal --remote` using the verified deployment configuration. Deploy with `npm exec -- wrangler deploy` and the flag unset. Confirm password sign-in and anonymous 401s on the private API. Then add `"TRAVEL_PASSKEYS": "1"` to that configuration's `vars` and redeploy. Keep existing Worker secrets and bindings.
+5. Each traveler signs in, opens **Passkeys** and chooses **Add a passkey** within five minutes. The same screen lists and removes their keys. Rotating a traveler's password digest invalidates their sessions and passkey ownership binding. Sign in with the replacement password to enroll again.
+6. To roll back, set `TRAVEL_PASSKEYS` to `"0"` and redeploy. The two additive tables can stay in place. Existing sessions expire normally and travelers can sign in with their existing passwords.
+
 ## Optional self-hosted API
 
 Use a fresh public repo created from a clean source export. Keep any existing repository that ever tracked real itinerary data private. Deleting files in a newer commit leaves earlier commits readable.

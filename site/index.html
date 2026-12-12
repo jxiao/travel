@@ -20,6 +20,7 @@
     <label class="trip-picker" hidden><span class="visually-hidden">Trip</span><select id="trips"></select></label>
     <div class="header-actions">
       <button id="open-chat" type="button" aria-haspopup="dialog" hidden>Ask</button>
+      <button id="manage-passkeys" type="button" aria-haspopup="dialog" hidden>Passkeys</button>
       <button id="sign-out" type="button" hidden>Sign out</button>
     </div>
   </div></header>
@@ -37,6 +38,7 @@
         <p id="sign-in-status" role="status"></p>
         <button type="submit" class="primary">Sign in</button>
       </form>
+      <button id="passkey-login" type="button" hidden>Sign in with a passkey</button>
     </section>
     <p id="service-status" role="status"></p>
     <p id="status" role="status">Loading itinerary…</p>
@@ -68,10 +70,23 @@
       </div>
     </form>
   </dialog>
+  <dialog id="passkey-dialog" aria-labelledby="passkey-title">
+    <h2 id="passkey-title">Your passkeys</h2>
+    <ul id="passkey-list"></ul>
+    <button type="button" id="add-passkey">Add a passkey</button>
+    <p role="status" id="passkey-status"></p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
   <dialog id="idea-dialog" aria-labelledby="idea-title">
     <form>
       <h2 id="idea-title">Save an idea</h2>
       <button type="button" class="action" id="rest-break" hidden>Use “Rest break”</button>
+      <details id="idea-paste">
+        <summary>Paste a recommendation</summary>
+        <label>One field per line<textarea rows="5" maxlength="2000" placeholder="Name: (required)&#10;City:&#10;Address:&#10;Link: https://…&#10;Notes:"></textarea></label>
+        <button type="button">Fill idea form</button>
+        <span role="status"></span>
+      </details>
       <label>Name<input name="title" maxlength="120" required autofocus></label>
       <label>City or area <span class="muted">Optional</span><input name="city" list="idea-cities" maxlength="80"></label>
       <label id="idea-slot" hidden>Time of day<select name="slot" disabled></select></label>
