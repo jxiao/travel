@@ -11,7 +11,7 @@ PUBLIC_FILES = ("index.html", "styles.css", "fuji.webp", "manifest.webmanifest",
                 *(f"icons/travel-{size}.png" for size in (180, 192, 512)), *(f"photos/{name}.jpg" for name in
                 ("sensoji", "meiji", "kiyomizu", "fushimi", "dotonbori", "nara", "lake-ashi")))
 MODULES = ("api", "chat", "explore", "ideas", "journey", "locations", "maps", "models", "offline",
-           "planner", "restaurants", "route-review", "schedule", "trip-guides", "ui")
+           "planner", "recommendation", "restaurants", "route-review", "schedule", "trip-guides", "ui")
 
 
 def main():

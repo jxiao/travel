@@ -1,3 +1,4 @@
+import { parseRecommendation } from "./recommendation.js";
 import { dayCity, scheduled } from "./journey.js";
 import { periods, type Day, type Idea, type IdeaDetails, type PlanUpdate, type SavePlan, type ViewTrip } from "./models.js";
 import { scheduleWarnings } from "./schedule.js";
@@ -60,10 +61,34 @@ export function ideaDialog(trip: ViewTrip, draft: IdeaDraft, { fromTabelog, day 
   const submitLabel = () => existing ? "Save changes" : day && time.value !== "later" ? "Add to this day" : "Save idea";
   submit.textContent = submitLabel();
   status.textContent = "";
+  const paste = form.querySelector<HTMLDetailsElement>("#idea-paste")!;
+  const source = paste.querySelector("textarea")!;
+  const fill = paste.querySelector("button")!;
+  const feedback = paste.querySelector('[role="status"]')!;
+  paste.open = false;
+  paste.hidden = Boolean(existing);
+  source.value = "";
+  feedback.textContent = "";
+  fill.onclick = () => {
+    try {
+      const fields = parseRecommendation(source.value);
+      for (const [key, input] of Object.entries({ name: title, city, address, link: url, notes })) {
+        const value = fields[key as keyof typeof fields];
+        if (value !== undefined) input.value = value;
+      }
+      extra.open ||= Boolean(notes.value || address.value || url.value);
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      paste.open = false;
+      title.focus();
+      status.textContent = "Review the details before saving.";
+    } catch (error) {
+      feedback.textContent = errorMessage(error);
+    }
+  };
   let confirmed = false;
 
   async function commit(update: PlanUpdate) {
-    const controls = [title, city, notes, address, url, submit, cancel, remove, ...(day ? [time, rest] : [])];
+    const controls = [fill, source, title, city, notes, address, url, submit, cancel, remove, ...(day ? [time, rest] : [])];
     for (const control of controls) control.disabled = true;
     try {
       await save(update, false);

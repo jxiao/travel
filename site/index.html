@@ -72,6 +72,12 @@
     <form>
       <h2 id="idea-title">Save an idea</h2>
       <button type="button" class="action" id="rest-break" hidden>Use “Rest break”</button>
+      <details id="idea-paste">
+        <summary>Paste a recommendation</summary>
+        <label>One field per line<textarea rows="5" maxlength="2000" placeholder="Name: (required)&#10;City:&#10;Address:&#10;Link: https://…&#10;Notes:"></textarea></label>
+        <button type="button">Fill idea form</button>
+        <span role="status"></span>
+      </details>
       <label>Name<input name="title" maxlength="120" required autofocus></label>
       <label>City or area <span class="muted">Optional</span><input name="city" list="idea-cities" maxlength="80"></label>
       <label id="idea-slot" hidden>Time of day<select name="slot" disabled></select></label>
