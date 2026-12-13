@@ -1,4 +1,4 @@
-import { deliver, managePush, type PushEnv } from "./push.js";
+import { deliver, managePush, pilotOwner, type PushEnv } from "./push.js";
 import { passkeys } from "./passkeys.js";
 import { sessionIdentity, authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
@@ -50,7 +50,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
 
 export default {
   async scheduled(_event: ScheduledController, env: Env) { await deliver(env); },
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const path = new URL(request.url).pathname;
     const origin = request.headers.get("Origin");
     const headers = headersFor(origin, env.TRAVEL_FRONTEND_ORIGIN);
@@ -96,7 +96,10 @@ export default {
         if (request.method !== "POST" || origin !== env.TRAVEL_FRONTEND_ORIGIN) return json({error:"Request not allowed."},403);
         const catalog = await loadCatalog(env.TRAVEL_DB);
         if (!catalog.trips.some(t=>t.id===push[1])) throw new ApiError(404,"Trip not found.");
-        return json(await managePush(env,session.owner,await loadTrip(env.TRAVEL_DB,push[1]),await body(request)));
+        const data = await body(request);
+        const result = managePush(env,session.owner,await loadTrip(env.TRAVEL_DB,push[1]),data);
+        if (data.action === "test") ctx.waitUntil(result.then(() => {}, () => {}));
+        return json(await result);
       }
       const feedback = /^\/api\/feedback\/([a-z0-9-]+)$/.exec(path);
       if (feedback) {
@@ -122,12 +125,17 @@ export default {
       }
       if (request.method === "GET") {
         if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
-        if (path === "/api/config") return json({
+        if (path === "/api/config") {
+          const pilot = await pilotOwner(env);
+          const pilotAccess = Boolean(pilot && (await sessionIdentity(env.TRAVEL_DB, authorization, accounts))?.owner === pilot);
+          return json({
+          pushTest: pilotAccess,
           pushPublicKey: env.PUSH_PUBLIC_KEY,
-          pushEnrollment: env.PUSH_ENROLL === "1",
+          pushEnrollment: env.PUSH_ENROLL === "1" || pilotAccess,
           maps: { key: env.TRAVEL_MAPS_BROWSER_KEY ?? "", mapId: env.TRAVEL_MAPS_MAP_ID ?? "" },
           chat: Boolean(env.OPENAI_API_KEY),
         });
+        }
       }
       const match = path.match(/^\/api\/(trip|plan|chat)\/([a-z0-9-]+)$/);
       if (!match) return json({ error: "Endpoint not found." }, 404);

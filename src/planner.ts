@@ -505,7 +505,7 @@ async function start() {
   const requested = params.get("trip");
   const id = catalog?.trips.find((trip) => trip.id === requested)?.id ?? catalog?.default ?? offline?.trip.id;
   if (!id) throw new Error("Missing trip ID.");
-  const [seed, { maps, pushPublicKey, pushEnrollment, chat = false }]: [Trip, AppConfig] = api ?
+  const [seed, { maps, pushPublicKey, pushEnrollment, pushTest, chat = false }]: [Trip, AppConfig] = api ?
     await Promise.all([api.request<Trip>("trip/" + encodeURIComponent(id)), config(api)]) : [offline!.trip, {}];
   let trip: ViewTrip = offline?.trip ?? { ...seed, visited: [] };
   let canEdit = false;
@@ -677,7 +677,11 @@ async function start() {
     mute.onclick = () => { muted = !muted; rememberUpdates(); navigate(false,true); };
     const updatePanel = details("Updates", updates, mute);
     if (connected?.hosted && api && pushPublicKey && navigator.onLine)
-      updatePanel.append(deviceUpdates(api, trip.id, pushPublicKey, Boolean(pushEnrollment)));
+      updatePanel.append(deviceUpdates(api, trip.id, pushPublicKey, Boolean(pushEnrollment), Boolean(pushTest)));
+    else if (offline || !navigator.onLine)
+      updatePanel.append(node("p", "Connect and sign in to manage device notifications.", "muted"));
+    else if (connected?.hosted)
+      updatePanel.append(node("p", "Device notifications and test sends are currently off.", "muted"));
     updatePanel.open = hash === "updates";
     view.append(updatePanel);
     if (feedback && navigator.onLine) view.append(feedback.more());
