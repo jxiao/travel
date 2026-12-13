@@ -171,6 +171,41 @@ await sendDevice(
   endpoint,
   async () => true,
 );
+// Only an explicitly enrolled pilot device can request a real provider POST.
+const pilot = { ...env, PUSH_ENROLL: "0", PUSH_DELIVER: "0", PUSH_PILOT_USER: "first",
+  PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey("jwk", vapid.privateKey)),
+  PUSH_CONTACT: "mailto:test@example.invalid" };
+const pilotAction = (action, extra={}, who=owner) =>
+  managePush(pilot, who, trip, { ...enroll, action, ...extra });
+await assert.rejects(pilotAction("test"));
+await assert.rejects(pilotAction("enable", {}, other));
+await pilotAction("enable");
+await assert.rejects(pilotAction("test", {auth: "wrong"}));
+await assert.rejects(pilotAction("test", {}, other));
+await assert.rejects(pilotAction("test", {endpoint: endpoint+"another"}));
+assert.deepEqual(await pilotAction("test"), {accepted:true});
+await assert.rejects(pilotAction("test"), /minute/);
+sqlite.exec("DELETE FROM push_consent WHERE action='test'");
+globalThis.fetch = async () => new Response(null, {status:503});
+await assert.rejects(pilotAction("test"), /did not accept/);
+sqlite.exec("DELETE FROM push_consent WHERE action='test'");
+const pending = pilotAction("test");
+await new Promise(r=>setTimeout(r, 50));
+await pilotAction("disable");
+await assert.rejects(pending, /canceled/);
+await assert.rejects(pilotAction("test"));
+await pilotAction("enable");
+let pilotSends=0;
+const countSend = async () => { pilotSends++; return 201; };
+await deliver(pilot,countSend,noon.getTime());
+assert.equal(pilotSends,0);
+pilot.PUSH_PILOT_DELIVER="1";
+await deliver(pilot,countSend,noon.getTime()+2*3600000);
+assert.equal(pilotSends,0); // The 14:00 opening has passed.
+await deliver(pilot,countSend,noon.getTime());
+await deliver(pilot,countSend,noon.getTime());
+assert.equal(pilotSends,1);
+await pilotAction("disable");
 globalThis.fetch = orig;
 const events = {},
   shown = [],

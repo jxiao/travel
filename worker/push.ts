@@ -12,6 +12,14 @@ export interface PushEnv {
   PUSH_PUBLIC_KEY?: string;
   PUSH_PRIVATE_JWK?: string;
   PUSH_CONTACT?: string;
+  PUSH_PILOT_USER?: string;
+  PUSH_PILOT_DELIVER?: string;
+}
+export async function pilotOwner(env: PushEnv) {
+  if (!env.PUSH_PILOT_USER || !env.PUSH_PRIVATE_JWK || !env.PUSH_PUBLIC_KEY ||
+      !env.PUSH_CONTACT?.startsWith("mailto:")) return undefined;
+  const account = parseAccounts(env.TRAVEL_ACCOUNTS).find(a => a.username === env.PUSH_PILOT_USER);
+  return account && accountKey(account);
 }
 interface Device {
   id: string;
@@ -22,6 +30,7 @@ interface Device {
   muted: number;
   expires: number;
   baseline: string;
+  auth: string;
 }
 const dayMs = 86400000;
 export function allowedEndpoint(value: unknown): value is string {
@@ -35,6 +44,14 @@ function hourAt(zone: string, now: number) {
   return Number(
     new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: zone }).format(now),
   );
+}
+function upcomingDeadline(date: string, time: string, zone: string, now: number) {
+  const local = tripToday(zone, new Date(now));
+  const ahead = Date.parse(date) - Date.parse(local);
+  if (ahead !== 0) return ahead > 0 && ahead <= dayMs;
+  const clock = new Intl.DateTimeFormat("en-GB", {timeZone: zone, hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23"}).format(now);
+  return clock < time;
 }
 function signals(trip: Trip, plan: SharedPlan, now: number) {
   const states = new Map(plan.activityStates?.map((x) => [x.activity, x.state]));
@@ -64,9 +81,7 @@ function signals(trip: Trip, plan: SharedPlan, now: number) {
     dates.set(a.id, a.date);
     versions[a.id] = JSON.stringify([a.date, a.period, a.status, state]);
     if (a.opens && a.status === "Needs booking" && state !== "booked" && state !== "skipped") {
-      const local = tripToday(a.opens.zone, new Date(now));
-      const ahead = Date.parse(a.opens.date) - Date.parse(local);
-      if (ahead >= 0 && ahead <= dayMs) deadlines.add("booking:" + a.id + ":" + a.opens.date);
+      if (upcomingDeadline(a.opens.date, a.opens.time, a.opens.zone, now)) deadlines.add("booking:" + a.id + ":" + a.opens.date);
     }
   }
   for (const task of trip.tasks) {
@@ -81,8 +96,7 @@ function signals(trip: Trip, plan: SharedPlan, now: number) {
       ["booked", "skipped"].includes(states.get(linked.id) ?? "")
     )
       continue;
-    const ahead = Date.parse(task.deadline.date) - Date.parse(tripToday(task.deadline.zone, new Date(now)));
-    if (ahead >= 0 && ahead <= dayMs) deadlines.add("deadline:" + task.id + ":" + task.deadline.date);
+    if (upcomingDeadline(task.deadline.date, task.deadline.time, task.deadline.zone, now)) deadlines.add("deadline:" + task.id + ":" + task.deadline.date);
   }
   return { versions, dates, deadlines };
 }
@@ -109,7 +123,14 @@ export async function managePush(env: PushEnv, owner: string, trip: Trip, data: 
     if (d) await remove(db, d, "revoked");
     return { enabled: false };
   }
-  if (env.PUSH_ENROLL !== "1" || !env.PUSH_PUBLIC_KEY) throw new ApiError(403, "Device enrollment is off.");
+  const pilot = owner === await pilotOwner(env);
+  if (action === "test") {
+    if (!pilot) throw new ApiError(403, "Notification testing is off.");
+    if (!d || d.muted || d.expires <= now || data.auth !== d.auth)
+      throw new ApiError(403, "Enable notifications on this device first.");
+    return testDevice(env, d);
+  }
+  if ((!pilot && env.PUSH_ENROLL !== "1") || !env.PUSH_PUBLIC_KEY) throw new ApiError(403, "Device enrollment is off.");
   if (action === "mute" || action === "resume") {
     if (!d) throw new ApiError(404, "Device not enrolled.");
     const baseline = signals(trip, await snapshot(db, trip.id), now).versions;
@@ -176,12 +197,39 @@ export async function managePush(env: PushEnv, owner: string, trip: Trip, data: 
           JSON.stringify(current.versions),
           expiry,
         ),
-      audit(db, { id, owner, trip: trip.id }, "consent-v1", now),
+      audit(db, { id, owner, trip: trip.id }, pilot ? "pilot-consent" : "consent-v1", now),
     ]);
   } catch {
     throw new ApiError(409, "Could not enroll this device for this trip.");
   }
   return { enabled: true, muted: false };
+}
+
+async function testDevice(env: PushEnv, d: Device) {
+  const now = Date.now();
+  const db = env.TRAVEL_DB;
+  const claim = await db.prepare(`INSERT INTO push_consent(device,owner,trip,action,at)
+    SELECT ?,?,?,'test',? WHERE NOT EXISTS
+    (SELECT 1 FROM push_consent WHERE owner=? AND action='test' AND at>?)`)
+    .bind(d.id, d.owner, d.trip, now, d.owner, now - 60000).run();
+  if (!claim.meta.changes) throw new ApiError(429, "Wait a minute before testing again.");
+  // Keep a brief lock-screen window within this one request. Never queue a retry.
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  const eligible = async () => Boolean(await db.prepare(
+    "SELECT 1 FROM push_devices WHERE id=? AND owner=? AND trip=? AND muted=0 AND expires>?")
+    .bind(d.id, d.owner, d.trip, Date.now()).first());
+  let status: number;
+  try {
+    status = await sendDevice(env, d.endpoint, eligible);
+  } catch {
+    throw new ApiError(502, "Push service acceptance could not be confirmed.");
+  }
+  if (status === 404 || status === 410) {
+    await remove(db, d, "provider-expired");
+    throw new ApiError(410, "Subscription expired. Disable and enable this device again.");
+  }
+  if (status !== 201) throw new ApiError(409, status === 204 ? "Test canceled." : "Push service did not accept the test.");
+  return { accepted: true };
 }
 
 // RFC 8030 payload-free push: the service worker supplies all visible text locally.
@@ -216,11 +264,15 @@ export async function sendDevice(env: PushEnv, endpoint: string, stillConsented:
 }
 
 export async function deliver(env: PushEnv, send = sendDevice, now = Date.now()) {
-  if (env.PUSH_DELIVER !== "1" || env.PUSH_ENROLL !== "1") return;
+  const pilot = env.PUSH_PILOT_DELIVER === "1" ? await pilotOwner(env) : undefined;
+  const general = env.PUSH_DELIVER === "1" && env.PUSH_ENROLL === "1";
+  if (!general && !pilot) return;
   const db = env.TRAVEL_DB;
   const owners = new Set(await Promise.all(parseAccounts(env.TRAVEL_ACCOUNTS).map(accountKey)));
   const catalog = await loadCatalog(db);
   for (const d of (await db.prepare("SELECT * FROM push_devices").all<Device>()).results) {
+    if (!general && (d.owner !== pilot || !await db.prepare(
+      "SELECT 1 FROM push_consent WHERE device=? AND action='pilot-consent'").bind(d.id).first())) continue;
     if (d.expires <= now || !owners.has(d.owner) || !catalog.trips.some((t) => t.id === d.trip)) {
       await remove(db, d, "expired");
       continue;

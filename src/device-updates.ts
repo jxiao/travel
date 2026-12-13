@@ -1,7 +1,7 @@
 import type { Api } from "./api.js";
 import { errorMessage, node } from "./ui.js";
 
-export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll: boolean) {
+export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll: boolean, canTest = false) {
   const section = node("section");
   section.append(node("h3", "Device notifications"));
   const status = node("p");
@@ -27,6 +27,8 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
   const toggle = node("button", "Enable on this device");
   const mute = node("button", "Mute this device");
   mute.hidden = true;
+  const test = node("button", "Send test notification");
+  test.hidden = true;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   section.append(
     node(
@@ -37,12 +39,13 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
     ),
     toggle,
     mute,
+    test,
   );
   let sub: PushSubscription | null = null;
   let enabled = false,
     muted = false;
   const request = (action: string, extra: object = {}) =>
-    api.request<{ enabled: boolean; muted?: boolean }>("push/" + encodeURIComponent(trip), {
+    api.request<{ enabled: boolean; muted?: boolean; accepted?: boolean }>("push/" + encodeURIComponent(trip), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Travel-Edit": "1" },
       body: JSON.stringify({ endpoint: sub?.endpoint, action, ...extra }),
@@ -52,6 +55,7 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
     muted = Boolean(state.muted);
     toggle.textContent = enabled ? "Disable on this device" : "Enable on this device";
     toggle.hidden = !enabled && !enroll;
+    test.hidden = !canTest || !enabled || muted;
     mute.hidden = !enabled || !enroll;
     mute.textContent = muted ? "Resume this device" : "Mute this device";
     status.textContent = enabled
@@ -63,13 +67,13 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
         : "New device enrollment is paused.";
   }
   async function busy(work: () => Promise<void>) {
-    toggle.disabled = mute.disabled = true;
+    toggle.disabled = mute.disabled = test.disabled = true;
     try {
       await work();
     } catch (error) {
       status.textContent = errorMessage(error);
     } finally {
-      toggle.disabled = mute.disabled = false;
+      toggle.disabled = mute.disabled = test.disabled = false;
     }
   }
   void busy(async () => {
@@ -116,6 +120,15 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
         throw error;
       }
     });
+  test.onclick = () => busy(async () => {
+    if (!navigator.onLine) throw new Error("Connect to the internet to test notifications.");
+    if (Notification.permission !== "granted") throw new Error("Allow notifications in device settings first.");
+    const current = await (await navigator.serviceWorker.getRegistration("./"))?.pushManager.getSubscription();
+    if (!current || current.endpoint !== sub?.endpoint) throw new Error("Enable notifications on this device first.");
+    status.textContent = "Lock your phone now. Sending one test in five seconds…";
+    const result = await request("test", { auth: current.toJSON().keys?.auth });
+    if (result.accepted) status.textContent = "Push service accepted the test. Check your Lock Screen or Notification Center to confirm delivery.";
+  });
   mute.onclick = () => busy(async () => paint(await request(muted ? "resume" : "mute")));
   return section;
 }

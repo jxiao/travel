@@ -221,6 +221,7 @@ export interface MapConfig {
 
 export interface AppConfig {
   pushEnrollment?: boolean;
+  pushTest?: boolean;
   pushPublicKey?: string;
   maps?: MapConfig;
   chat?: boolean;
