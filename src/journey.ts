@@ -1,3 +1,4 @@
+import { appendDiningLink } from "./dining.js";
 import { fixedActivity, periods, type Activity, type Booking, type Day, type Edit, type MapConfig, type Place, type SavePlan, type TravelMode, type Trip } from "./models.js";
 import type { EditIdea } from "./ideas.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
@@ -273,6 +274,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     const intro = node("div", "", "stop-intro");
     const text = node("div");
     text.append(meta, node("h4", displayTimes(plan.title)));
+    appendDiningLink(text, place, plan);
     intro.append(text);
     if (!print) intro.append(stopThumbnail(place?.title ?? plan.title, place?.category));
     item.append(intro);
@@ -319,7 +321,9 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
       const ideas = node("ul", "", "inline-ideas");
       for (const plan of optional) {
         const item = node("li");
-        item.append(node("strong", plan.title), node("p", plan.notes));
+        item.append(node("strong", plan.title));
+        appendDiningLink(item, placeFor(plan), plan);
+        item.append(node("p", plan.notes));
         if (plan.url) item.append(link("Official information", plan.url, "action"));
         const query = queryFor(plan);
         if (query) item.append(directions(query));

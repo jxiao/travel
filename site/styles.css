@@ -375,3 +375,5 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .nearby-shortlist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 .nearby-shortlist .muted { font-size: .85rem; }
 .training-panel { scroll-margin-top: 6rem; }
+
+.dining-listing { display: block; width: fit-content; font-size: .84rem; }

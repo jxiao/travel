@@ -94,8 +94,8 @@ export function addressTools(address: string) {
       status.textContent = "Select the address above to copy it.";
     }
   });
-  const params = new URLSearchParams({ daddr: address });
-  actions.append(copy, link("Apple Maps", "https://maps.apple.com/?" + params, "action"), status);
+  const params = new URLSearchParams({ api: "1", query: address });
+  actions.append(copy, link("Google Maps", "https://www.google.com/maps/search/?" + params, "action"), status);
   return actions;
 }
 
