@@ -30,3 +30,27 @@ self.addEventListener("fetch", (event) => {
     return cached ?? Response.error();
   }));
 });
+
+self.addEventListener("push", event => {
+  event.waitUntil(self.registration.showNotification("Travel Journal", {
+    body: "Open the app to see your updates.",
+    icon: new URL("icons/travel-192.png", scope).href,
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const target = new URL("./#updates", scope);
+    const windows = await self.clients.matchAll({ type: "window" });
+    const existing = windows.find(client => {
+      const url = new URL(client.url);
+      return url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === shell.pathname);
+    });
+    if (existing) {
+      await existing.navigate(target.href);
+      return existing.focus();
+    }
+    return self.clients.openWindow(target.href);
+  })());
+});

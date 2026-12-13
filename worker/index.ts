@@ -1,9 +1,10 @@
+import { deliver, managePush, type PushEnv } from "./push.js";
 import { passkeys } from "./passkeys.js";
 import { sessionIdentity, authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
 import { answerTripQuestion } from "./chat.js";
 
-interface Env {
+interface Env extends PushEnv {
   TRAVEL_PASSKEYS?: string;
   TRAVEL_DB: D1Database;
   TRAVEL_FRONTEND_ORIGIN: string;
@@ -48,6 +49,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
 }
 
 export default {
+  async scheduled(_event: ScheduledController, env: Env) { await deliver(env); },
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     const origin = request.headers.get("Origin");
@@ -87,6 +89,15 @@ export default {
         if (hash) await env.TRAVEL_DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
         return json({ ok: true });
       }
+      const push = /^\/api\/push\/([a-z0-9-]+)$/.exec(path);
+      if (push) {
+        const session = await sessionIdentity(env.TRAVEL_DB, authorization, accounts);
+        if (!session) return json({error:"Sign in to manage device notifications."},401);
+        if (request.method !== "POST" || origin !== env.TRAVEL_FRONTEND_ORIGIN) return json({error:"Request not allowed."},403);
+        const catalog = await loadCatalog(env.TRAVEL_DB);
+        if (!catalog.trips.some(t=>t.id===push[1])) throw new ApiError(404,"Trip not found.");
+        return json(await managePush(env,session.owner,await loadTrip(env.TRAVEL_DB,push[1]),await body(request)));
+      }
       const feedback = /^\/api\/feedback\/([a-z0-9-]+)$/.exec(path);
       if (feedback) {
         const session = await sessionIdentity(env.TRAVEL_DB, authorization, accounts);
@@ -112,6 +123,8 @@ export default {
       if (request.method === "GET") {
         if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
         if (path === "/api/config") return json({
+          pushPublicKey: env.PUSH_PUBLIC_KEY,
+          pushEnrollment: env.PUSH_ENROLL === "1",
           maps: { key: env.TRAVEL_MAPS_BROWSER_KEY ?? "", mapId: env.TRAVEL_MAPS_MAP_ID ?? "" },
           chat: Boolean(env.OPENAI_API_KEY),
         });

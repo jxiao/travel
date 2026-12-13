@@ -147,6 +147,12 @@ def check(browser, local, pages, accounts, folder):
     assert post("plan/sample", optional, owner)[0] == 200
     assert post("plan/sample", {**optional, "activity": "sample-arrival"}, owner)[0] == 409
     assert post("plan/sample", {"action": "reservation", "activity": move["activity"], "reservation": "Walk-in"}, owner)[0] == 200
+    device_request = {"action": "status", "endpoint": "https://web.push.apple.com/fictional-device"}
+    assert post("push/sample", device_request)[0] == 401
+    assert post("push/missing", device_request, owner)[0] == 404
+    assert post("push/sample", device_request, owner)[1]["enabled"] is False
+    assert post("push/sample", {**device_request, "action": "enable"}, owner)[0] == 403
+    assert post("push/sample", device_request, owner, origin="https://other.test")[0] == 403
     key = assertion["response"]["id"]
     assert post("passkeys/list", {}, second)[1]["keys"] == []
     assert post("passkeys/remove", {"id": key}, second)[0] == 401

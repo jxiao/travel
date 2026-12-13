@@ -106,4 +106,17 @@ On the hosted app, use **More → Suggest a change** on a stop, or **Trip → Mo
 
 **Trip → Updates** shows approaching dated checklist deadlines, structured booking openings, and changes to a stop’s day, period or status observed while refreshing the shared plan. A stop can supply a human-readable `whenToBook` and a `bookingOpens` object with `date`, `time` and IANA `zone`. Dismiss and mute preferences last through reloads of the signed-in tab.
 
-Web Push is a separate rollout. It requires opt-in subscription and unsubscribe controls, scoped private subscription storage, VAPID keys, a scheduled sender that deduplicates reminders, expired-subscription cleanup, generic lock-screen text, and tests on isolated devices. On supported iPhones, permission must follow a user gesture in the Home Screen web app. A future native next-stop Live Activity would require an iOS app and an ActivityKit widget extension.
+Device push has a separate, default-off rollout described below.
+
+### Staging device notifications
+
+Enrollment and delivery are independent, default-off Worker gates. With both off, no device receives notifications. Existing subscriptions can be revoked through the signed-in device endpoint. Keep the public key configured during a rollback so previously enrolled users retain the disable control.
+
+1. In a separate HTTPS staging frontend, Worker and D1, use two fictional traveler accounts and apply the migrations there. Generate a dedicated P-256 VAPID key pair offline. Set the base64url uncompressed public point as `PUSH_PUBLIC_KEY`, the private JWK as a Worker secret `PUSH_PRIVATE_JWK`, and a monitored mailto URI as `PUSH_CONTACT`. Keep private keys and subscription endpoints outside Git and logs.
+2. Set `PUSH_ENROLL=1` in staging. From **Trip → Updates**, explicitly enroll a test device. One browser subscription belongs to one traveler and trip at a time. Disable before switching trips. Consent expires after at most 180 days. Device quiet hours run from 21:00 to 08:00 in the zone recorded at enrollment. Mute suspends delivery and Disable revokes the server record.
+3. Run `node scripts/test_device_push.mjs` for the network-free queue and service-worker checks. For an explicitly authorized staging delivery test only, set `PUSH_DELIVER=1` and configure a staging Cron Trigger, e.g. every 15 minutes. Delivery uses RFC 8030 payload-free push and ES256 VAPID. The service worker always displays generic text. A missed or unavailable device can miss a notification (TTL zero). Quiet hours and current state are checked before sending. Only explicit 429/503 responses are retried, with an hour between attempts and at most three attempts. HTTP 404/410 retires the subscription.
+4. On a physical iPhone, install from Safari to Home Screen, sign in, tap Enable, then test the permission prompt, locked-screen notification, tap-through, denied permission, quiet hours, mute and unsubscribe. Also check Android/Desktop using a supported Apple, Mozilla or FCM endpoint. Keep production enrollment, delivery and cron off pending this test and a rollout decision. Roll back delivery first by disabling its gate and cron.
+
+### Live Activities decision
+
+A narrow candidate is a countdown for one selected train until departure. It requires a signed iOS host and WidgetKit extension using ActivityKit, separate from the PWA. On a Mac with Xcode and an authorized development team, create a staging-only target, supply a fictional departure and timezone, start it from a user tap, render Lock Screen/compact/expanded views, and end it at departure or cancellation. Verify stale data, device lock, accessibility, and manual dismissal on a supported physical iPhone before considering distribution.

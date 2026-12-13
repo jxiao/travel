@@ -168,6 +168,7 @@ export interface Idea extends IdeaDetails {
 }
 
 interface Task extends RecordWithId {
+  bookingActivity?: string;
   notes: string;
   status: string;
   deadline?: LocalTime;
@@ -218,6 +219,8 @@ export interface MapConfig {
 }
 
 export interface AppConfig {
+  pushEnrollment?: boolean;
+  pushPublicKey?: string;
   maps?: MapConfig;
   chat?: boolean;
 }

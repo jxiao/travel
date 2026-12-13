@@ -1,0 +1,15 @@
+CREATE TABLE push_devices (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, trip TEXT NOT NULL REFERENCES trip_seeds(id),
+  endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  zone TEXT NOT NULL, consented INTEGER NOT NULL, muted INTEGER NOT NULL DEFAULT 0,
+  baseline TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE push_events (
+  device TEXT NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+  event TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  next_try INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(device,event)
+);
+CREATE TABLE push_consent (
+  device TEXT NOT NULL, owner TEXT NOT NULL, trip TEXT NOT NULL,
+  action TEXT NOT NULL, at INTEGER NOT NULL
+);
