@@ -1,3 +1,4 @@
+import { deviceUpdates } from "./device-updates.js";
 import { feedbackTools } from "./feedback.js";
 import { connectApi, type Api } from "./api.js";
 import {
@@ -241,7 +242,7 @@ function references(trip: Trip) {
       const place = trip.places.find(({ id }) => id === ref.place);
       if (place) item.append(node("p", "Related place · " + place.title));
     }
-    for (const stamp of ref.timestamps) item.append(node("p", stamp.time + " · " + stamp.notes));
+    for (const stamp of ref.timestamps ?? []) item.append(node("p", stamp.time + " · " + stamp.notes));
     list.append(item);
   }
   section.append(list);
@@ -504,7 +505,7 @@ async function start() {
   const requested = params.get("trip");
   const id = catalog?.trips.find((trip) => trip.id === requested)?.id ?? catalog?.default ?? offline?.trip.id;
   if (!id) throw new Error("Missing trip ID.");
-  const [seed, { maps, chat = false }]: [Trip, AppConfig] = api ?
+  const [seed, { maps, pushPublicKey, pushEnrollment, chat = false }]: [Trip, AppConfig] = api ?
     await Promise.all([api.request<Trip>("trip/" + encodeURIComponent(id)), config(api)]) : [offline!.trip, {}];
   let trip: ViewTrip = offline?.trip ?? { ...seed, visited: [] };
   let canEdit = false;
@@ -672,7 +673,11 @@ async function start() {
     if (!updates.childElementCount) updates.append(node("p", muted ? "Updates muted for this visit." : "You’re up to date."));
     const mute = node("button", muted ? "Unmute updates" : "Mute for this visit");
     mute.onclick = () => { muted = !muted; rememberUpdates(); navigate(false,true); };
-    view.append(details("Updates", updates, mute));
+    const updatePanel = details("Updates", updates, mute);
+    if (connected?.hosted && api && pushPublicKey && navigator.onLine)
+      updatePanel.append(deviceUpdates(api, trip.id, pushPublicKey, Boolean(pushEnrollment)));
+    updatePanel.open = hash === "updates";
+    view.append(updatePanel);
     if (feedback && navigator.onLine) view.append(feedback.more());
     const groups = [
       ["bookings", "Bookings", () => bookings(trip)],
