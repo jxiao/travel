@@ -26,6 +26,16 @@ class SharedPlanTests(unittest.TestCase):
         self.assertEqual(saved["additions"], [{"place": "sample-garden", "day": "2090-06-04", "period": "Afternoon"}])
         self.assertEqual(saved["visited"], ["sample-garden"])
 
+    def test_moved_timed_stop_can_be_optional(self):
+        stop = next(a for a in self.trip["activities"] if a["id"] == "sample-market-stop")
+        stop["time"] = "14:00"
+        preference = dict(action="activity-preference", activity=stop["id"], preference="optional", enabled=True)
+        with self.assertRaises(RequestError):
+            self.store.change(self.trip, preference)
+        self.store.change(self.trip, dict(action="move", activity=stop["id"], day="2090-06-04", period="Evening"))
+        result = self.store.change(self.trip, preference)
+        self.assertTrue(result["activityPreferences"][0]["optional"])
+
     def test_fixed_plan_cannot_be_moved(self):
         with self.assertRaisesRegex(RequestError, "Fixed reservations"):
             self.store.change(self.trip, {

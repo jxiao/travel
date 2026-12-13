@@ -64,7 +64,10 @@ export interface Activity extends RecordWithId, Dated {
   durationMinutes?: number;
   durationEstimate?: string;
   offsite?: boolean;
+  bookingOpens?: LocalTime;
+  whenToBook?: string;
   alternativeTo?: string;
+  reservation?: "Needs booking" | "Walk-in";
   madeOptional?: boolean;
   priority?: boolean;
   state?: ActivityState;
@@ -225,6 +228,7 @@ interface TimeSlot {
 }
 
 export interface SharedPlan {
+  reservations?: {activity: string; reservation: "Needs booking" | "Walk-in"}[];
   moves: (TimeSlot & { activity: string })[];
   additions: (TimeSlot & { place: string })[];
   visited: string[];
@@ -246,6 +250,7 @@ export type PlanUpdate = (EditTarget & TimeSlot) | { action: "visit"; place: str
   | { action: "set-task"; task: string; done: boolean }
   | { action: "activity-preference"; activity: string; preference: "optional" | "priority"; enabled: boolean }
   | { action: "activity-state"; activity: string; state: ActivityState | null }
+  | { action: "reservation"; activity: string; reservation: "Needs booking" | "Walk-in" }
   | { action: "training"; day: string; traveler: string; notes: string }
   | { action: "unschedule"; place: string };
 export type SavePlan = (update: PlanUpdate, render?: boolean) => Promise<void>;

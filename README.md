@@ -99,3 +99,11 @@ On the Cloudflare Worker, store `OPENAI_API_KEY` as a Worker secret with `wrangl
 Directions links work without a Google Maps key. For live pins, set `TRAVEL_MAPS_BROWSER_KEY` and `TRAVEL_MAPS_MAP_ID` on the API host. Enable Maps JavaScript and Geocoding in the Google Cloud project and restrict the browser key to your Pages origin and enabled APIs. The browser key is visible to authenticated clients and must have referrer and API restrictions. The app loads Google Maps on demand, limits geocoding to 12 entries per view, and holds results in tab memory.
 
 See [Maps usage and billing](https://developers.google.com/maps/documentation/javascript/usage-and-billing) and [Maps API security guidance](https://developers.google.com/maps/api-security-best-practices).
+
+### Feedback and updates
+
+On the hosted app, use **More → Suggest a change** on a stop, or **Trip → More → Send app feedback**. Sending saves the note privately for the signed-in traveler on that trip. **Your feedback** shows the most recent 100 submissions. The composer stores the typed note and optional stop ID. It does not capture the screen.
+
+**Trip → Updates** shows approaching dated checklist deadlines, structured booking openings, and changes to a stop’s day, period or status observed while refreshing the shared plan. A stop can supply a human-readable `whenToBook` and a `bookingOpens` object with `date`, `time` and IANA `zone`. Dismiss and mute preferences last through reloads of the signed-in tab.
+
+Web Push is a separate rollout. It requires opt-in subscription and unsubscribe controls, scoped private subscription storage, VAPID keys, a scheduled sender that deduplicates reminders, expired-subscription cleanup, generic lock-screen text, and tests on isolated devices. On supported iPhones, permission must follow a user gesture in the Home Screen web app. A future native next-stop Live Activity would require an iOS app and an ActivityKit widget extension.

@@ -53,19 +53,26 @@
   <dialog id="edit-dialog" aria-labelledby="edit-title">
     <form>
       <h2 id="edit-title"></h2>
+      <h3>When</h3>
       <label>Day<select name="date" aria-label="Day" required></select></label>
       <label>Time of day<select name="period" aria-label="Time of day" required></select></label>
       <p id="edit-status" role="status"></p>
       <div class="dialog-actions"><button type="button" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save to itinerary</button></div>
       <div id="plan-actions" hidden>
-        <p class="muted">Other ways to change this stop</p>
+        <h3>Plan</h3>
         <div class="plan-actions">
           <button type="button" class="action" id="unschedule-idea" hidden>Take off this day</button>
           <button type="button" class="action" id="optional-activity" hidden>Make optional</button>
           <button type="button" class="action" id="include-activity" hidden>Put on the plan</button>
           <button type="button" class="action" id="skip-activity" hidden>Skip this stop</button>
-          <button type="button" class="action" id="book-activity" hidden>Mark as booked</button>
           <button type="button" class="action" id="priority-activity" hidden>Mark as priority</button>
+        </div>
+        <h3 id="reservation-heading">Reservation</h3>
+        <div class="plan-actions">
+          <button type="button" class="action" id="needs-reservation">Needs booking</button>
+          <button type="button" class="action" id="walk-in">Walk-in</button>
+          <button type="button" class="action" id="book-activity" hidden>Mark as booked</button>
+
         </div>
       </div>
     </form>

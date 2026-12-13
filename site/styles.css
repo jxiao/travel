@@ -286,7 +286,9 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
   .hero { min-height: 175px; }
   .hero h1 { font-size: clamp(2.5rem, 10vw, 3.75rem); }
   .place-list-item .stop-actions > a, .place-list-item .stop-actions > button { min-height: 44px; }
-  .day-controls:has(.today-shortcut) { flex-wrap: wrap; }
+  .day-controls:has(.today-shortcut) { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; }
+  .day-controls select { width: 100%; }
+  .day-controls { margin-bottom: 8px; }
   .day-layout .timeline-connector, .stop-actions .show-on-route { display: none; }
 }
 

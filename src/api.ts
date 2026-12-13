@@ -7,7 +7,10 @@ interface RuntimeConfig {
   apiOrigin: string;
 }
 
+interface UpdatePreferences { dismissed: string[]; muted: boolean }
+
 interface Session {
+  updates?: Record<string, UpdatePreferences>;
   token: string;
   expiresAt: number;
 }
@@ -20,6 +23,7 @@ interface ConnectedApi {
   api: Api;
   catalog: Catalog;
   hosted?: boolean;
+  updates?: (trip: string, value?: UpdatePreferences) => UpdatePreferences | undefined;
 }
 
 class ApiError extends Error {
@@ -121,7 +125,14 @@ function signedIn(origin: string, session: Session, catalog: Catalog) {
       location.reload();
     }
   };
-  return { api, catalog, hosted: true };
+  const updates = (trip: string, value?: UpdatePreferences) => {
+    if (value) {
+      session.updates = { ...session.updates, [trip]: value };
+      if (storedSession(origin)?.token === session.token) saveSession(origin, session);
+    }
+    return session.updates?.[trip];
+  };
+  return { api, catalog, hosted: true, updates };
 }
 
 function signIn(apiOrigin: string, message = ""): Promise<ConnectedApi> {

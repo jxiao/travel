@@ -1,5 +1,5 @@
 import { passkeys } from "./passkeys.js";
-import { authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
+import { sessionIdentity, authenticatePassword, authenticateSession, createSession, parseAccounts } from "./auth.js";
 import { ApiError, loadCatalog, loadTrip, snapshot, update } from "./store.js";
 import { answerTripQuestion } from "./chat.js";
 
@@ -85,6 +85,25 @@ export default {
         }
         const hash = await authenticateSession(env.TRAVEL_DB, authorization, accounts);
         if (hash) await env.TRAVEL_DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
+        return json({ ok: true });
+      }
+      const feedback = /^\/api\/feedback\/([a-z0-9-]+)$/.exec(path);
+      if (feedback) {
+        const session = await sessionIdentity(env.TRAVEL_DB, authorization, accounts);
+        if (!session) return json({ error: "Sign in to view feedback." }, 401);
+        const trip = await loadTrip(env.TRAVEL_DB, feedback[1]);
+        if (request.method === "GET") return json((await env.TRAVEL_DB.prepare(
+          "SELECT note,created,stop FROM trip_feedback WHERE trip=? AND owner=? ORDER BY created DESC LIMIT 100"
+        ).bind(trip.id, session.owner).all()).results);
+        const { id, note, stop } = await body(request);
+        if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof note !== "string" || !note.trim() || note.length > 1000)
+          throw new ApiError(400, "Enter a note of up to 1,000 characters.");
+        if (stop !== undefined && !(typeof stop === "string" && (trip.activities.some(a => a.id === stop) ||
+          (stop.startsWith("saved:") && await env.TRAVEL_DB.prepare(
+            "SELECT 1 FROM additions WHERE trip=? AND place=? UNION ALL SELECT 1 FROM ideas WHERE trip=? AND id=? AND day IS NOT NULL"
+          ).bind(trip.id,stop.slice(6),trip.id,stop.slice(6)).first())))) throw new ApiError(404, "Stop not found.");
+        await env.TRAVEL_DB.prepare("INSERT OR IGNORE INTO trip_feedback(id,trip,owner,stop,note,created) VALUES(?,?,?,?,?,?)")
+          .bind(id,trip.id,session.owner,stop ?? null,note.trim(),Date.now()).run();
         return json({ ok: true });
       }
       if (!await authenticateSession(env.TRAVEL_DB, authorization, accounts) && !await authenticatePassword(authorization, accounts)) {
