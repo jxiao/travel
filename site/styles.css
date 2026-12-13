@@ -288,7 +288,16 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
   .place-list-item .stop-actions > a, .place-list-item .stop-actions > button { min-height: 44px; }
   .day-controls:has(.today-shortcut) { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; }
   .day-controls select { width: 100%; }
-  .day-controls { margin-bottom: 8px; }
+  /* Let the day switcher take the header's place as the itinerary scrolls. */
+  body:has(#content > #days) .top { position: relative; }
+  .day-controls {
+    position: sticky; top: 0; z-index: 3;
+    padding-block: calc(3px + env(safe-area-inset-top)) 3px;
+    margin-bottom: 8px; background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }
+  .day-controls :is(button, select) { min-height: 44px; }
+  html:has(#content > #days) { scroll-padding-top: calc(52px + env(safe-area-inset-top)); }
   .day-layout .timeline-connector, .stop-actions .show-on-route { display: none; }
 }
 

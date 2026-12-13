@@ -454,8 +454,12 @@ export function itinerary(trip: Trip, today: Day | undefined, options: DayOption
     if (!day || activeDate === day.date) return;
     activeDate = day.date;
     select.selectedIndex = index;
+    const focusedArrow = document.activeElement;
     prev.disabled = index === 0;
     next.disabled = index === trip.days.length - 1;
+    if ((focusedArrow === prev && prev.disabled) || (focusedArrow === next && next.disabled)) {
+      select.focus({ preventScroll: true });
+    }
     if (todayShortcut) {
       if (today?.date === day.date) todayShortcut.setAttribute("aria-current", "date");
       else todayShortcut.removeAttribute("aria-current");
