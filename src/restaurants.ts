@@ -1,3 +1,4 @@
+import { diningIdeas } from "./dining.js";
 import type { EditIdea } from "./ideas.js";
 import { dayCity } from "./journey.js";
 import type { Day } from "./models.js";
@@ -31,15 +32,6 @@ const areas: RestaurantArea[] = [
 const cuisines = [
   ["Any cuisine", ""], ["Ramen", "ramen"], ["Sushi", "sushi"], ["Izakaya", "izakaya"],
   ["Tempura", "tempura"], ["Tonkatsu", "tonkatsu"], ["Cafés", "cafe"],
-];
-
-const diningIdeas = [
-  { area: "Shibuya", title: "Hayashi", score: "3.77", notes: "A destination ramen counter with a short menu. Check the opening days and have a backup if there’s a line.",
-    url: "https://tabelog.com/en/tokyo/A1303/A130301/13003367/" },
-  { area: "Shimokitazawa", title: "Hiroeya", score: "3.44", notes: "A family-run neighborhood diner with soba, curry udon, rice bowls, and ramen.",
-    url: "https://tabelog.com/en/tokyo/A1318/A131802/13067768/", context: "https://deeptokyo.jp/en/spot/food_gourmet/11974/" },
-  { area: "Asakusa", title: "Asakusa Ramen Yoroiya", score: "3.65", notes: "A father-and-son shop by Sensō-ji with yuzu-scented shoyu ramen.",
-    url: "https://tabelog.com/en/tokyo/A1311/A131102/13003715/", context: "https://www.youtube.com/watch?v=M_MxKWpmn5k" },
 ];
 
 function startingArea(day?: Day) {

@@ -117,6 +117,7 @@ interface Transport extends RecordWithId {
 }
 
 export interface Place extends RecordWithId {
+  tabelog?: { url: string; snapshot?: { listingId: string; score: number; checkedOn: string } };
   neighborhood: string;
   category: string;
   notes?: string;

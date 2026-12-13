@@ -81,6 +81,18 @@ def validate_trip(trip):
         if item.get("url"):
             parsed = urlparse(item["url"])
             assert parsed.scheme == "https" and parsed.hostname
+    for place in trip["places"]:
+        if "tabelog" not in place:
+            continue
+        listing = place["tabelog"]
+        match = re.fullmatch(r"https://(?:www\.)?tabelog\.com/(?:en/)?[a-z]+/A\d{4}/A\d{6}/(\d{8})/?", listing["url"])
+        assert match, "Use the exact HTTPS restaurant listing."
+        if "snapshot" in listing:
+            saved = listing["snapshot"]
+            assert saved["listingId"] == match[1], "Score and restaurant listing must match."
+            assert type(saved["score"]) in (int, float) and 1 <= saved["score"] <= 5
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", saved["checkedOn"])
+            assert date.fromisoformat(saved["checkedOn"]) <= date.today()
     covered = set()
     for booking in trip["bookings"]:
         assert booking["status"] in {"Booked", "Canceled", "Failed"}

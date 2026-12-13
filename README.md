@@ -120,3 +120,7 @@ Enrollment and delivery are independent, default-off Worker gates. With both off
 ### Live Activities decision
 
 A narrow candidate is a countdown for one selected train until departure. It requires a signed iOS host and WidgetKit extension using ActivityKit, separate from the PWA. On a Mac with Xcode and an authorized development team, create a staging-only target, supply a fictional departure and timezone, start it from a user tap, render Lock Screen/compact/expanded views, and end it at departure or cancellation. Verify stale data, device lock, accessibility, and manual dismissal on a supported physical iPhone before considering distribution.
+
+### Private restaurant score notes
+
+In the existing private trip data workflow, set a restaurant place’s optional `tabelog.url` to its exact branch listing. To add or refresh a permitted personal score note, set `tabelog.snapshot` with the listing’s eight-digit `listingId` (string), `score` (number from 1 to 5) and `checkedOn` (YYYY-MM-DD). Remove the snapshot to keep just the link. Run the normal trip validator before applying the private edit. The itinerary displays the check date and links to Tabelog for current information. The app makes no ratings-feed requests.
