@@ -28,6 +28,11 @@ function savedCopy(): SavedCopy | undefined {
   }
 }
 
+export function offlineStatus(changedAt = 0) {
+  const copy = savedCopy();
+  if (!copy) return "Not saved";
+  return copy.savedAt < changedAt ? "Refresh saved copy" : "Saved on this device";
+}
 export const hasOfflineCopy = () => Boolean(savedCopy());
 export const forgetOfflineCopy = () => localStorage.removeItem(storageKey);
 
@@ -131,6 +136,7 @@ export function offlineSettings(currentTrip: () => ViewTrip, savedAt?: number) {
   const updateControls = () => {
     const copy = savedCopy();
     saved.textContent = copy ? "Saved on this device " + savedTime(copy.savedAt) + "." : "";
+    section.dispatchEvent(new Event("offline-copy-change"));
     remove.hidden = !copy;
     submit.textContent = copy ? "Replace offline copy" : "Save offline copy";
   };

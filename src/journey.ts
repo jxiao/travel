@@ -21,6 +21,7 @@ function previousDate(date: string) {
 type HotelStop = RouteStop & { label: string; hotel: Booking };
 
 interface DayOptions {
+  suggest?: (stop: string) => void;
   maps?: MapConfig;
   edit?: Edit;
   editIdea?: EditIdea;
@@ -122,7 +123,7 @@ function finishRow(stop: HotelStop, print: boolean) {
   return item;
 }
 
-export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, print = false }: DayOptions = {}) {
+export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, suggest, print = false }: DayOptions = {}) {
   const section = node("article", "", "day-sheet");
   section.id = print ? "print-" + day.date : "day-" + day.date;
   const plans = trip.activities.filter((plan) => plan.date === day.date && plan.status !== "Canceled");
@@ -154,12 +155,12 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
     nextText.append(node("p", "Next up · " + (next.time ? formatTime(next.time) : next.period), "eyebrow"), node("strong", displayTimes(next.title)));
     nextCard.append(nextText);
     const destination = queryFor(next);
-    if (destination) nextCard.append(directions(destination));
-    else if (next.booking) nextCard.append(link("Booking details", "#booking-" + next.booking, "action"));
+    if (next.booking) nextCard.append(link("Booking details", "#booking-" + next.booking, "action"));
+    else if (destination) nextCard.append(directions(destination));
     else if (next === ordered[0] && leg?.destination) nextCard.append(directions(leg.destination, leg.origin, leg.mode, "Check route"));
     head.append(nextCard);
   }
-  if (day.description) head.append(node("p", displayTimes(day.description), "day-description"));
+  if (day.description) head.append(print ? node("p", displayTimes(day.description)) : details("Day notes", node("p", displayTimes(day.description))));
   const facts = node("div", "", "day-facts");
   const stay = node("div");
   stay.append(node("span", "Tonight", "eyebrow"), hotel
@@ -180,7 +181,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
     pace.append(node("span", "Pace", "eyebrow"), node("strong", day.pace ?? "Flexible day"));
     facts.append(pace);
   }
-  head.append(facts);
+  if (print) head.append(facts);
   section.append(head);
   const japanDay = (day.timezone ?? trip.timezone) === "Asia/Tokyo";
   if (!print) {
@@ -205,7 +206,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
       quick.append(workout);
     }
     quick.append(link("Saved options", "#places-options-" + day.date, "action"));
-    section.append(quick);
+    section.append(details("Day options", quick));
   }
   const luggage = trip.luggage.find((item) => item.date === day.date);
   const logistics = day.logistics?.map(({ title, notes, url }) => {
@@ -264,11 +265,11 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
     const meta = node("p", [plan.time ? formatTime(plan.time) : plan.period, place?.neighborhood, plan.durationEstimate ??
       (plan.durationMinutes ? plan.durationMinutes + " min" : "")].filter(Boolean).join(" · "), "stop-time");
     const label = plan.status === "Fixed event" ? "Fixed event" : fixed(plan) ? "Booked" : plan.state === "booked"
-      ? "Marked booked" : plan.status === "Needs booking" ? "Needs booking" : "Proposed";
+      ? "Marked booked" : plan.reservation ? plan.reservation : plan.status === "Needs booking" ? "Needs booking" : "Proposed";
     meta.append(node("span", label, "commitment"));
     if (plan.moved) meta.append(node("span", "Moved", "commitment"));
     if (plan.priority) meta.append(node("span", "Priority", "commitment priority"));
-    if (next === plan) meta.append(node("span", "Next up", "commitment"));
+
     const intro = node("div", "", "stop-intro");
     const text = node("div");
     text.append(meta, node("h4", displayTimes(plan.title)));
@@ -299,6 +300,11 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
       move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
       actions.append(move);
     }
+    if (suggest && !print) {
+      const button = node("button", "Suggest a change", "action");
+      button.onclick = () => suggest(plan.id);
+      actions.append(details("More", button));
+    }
     if (actions.childElementCount) item.append(actions);
     if (place && !print && !place.id.startsWith("idea:")) item.append(details("Place details", placeInfo(place, trip)));
     timeline.append(item);
@@ -321,6 +327,11 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, pr
           const move = node("button", "Change plan", "action");
           move.addEventListener("click", () => edit({ action: "move", activity: plan.id, date: day.date, period: plan.period, title: plan.title }));
           item.append(move);
+        }
+        if (suggest) {
+          const button = node("button", "Suggest a change", "action");
+          button.onclick = () => suggest(plan.id);
+          item.append(button);
         }
         ideas.append(item);
       }

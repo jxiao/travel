@@ -47,6 +47,7 @@ class Store:
         filename.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA + IDEAS_SCHEMA.read_text() + CHECKLIST_SCHEMA.read_text()
+                               + "CREATE TABLE IF NOT EXISTS stop_reservations (trip TEXT, activity TEXT, reservation TEXT, PRIMARY KEY(trip,activity));"
                                + PREFERENCES_SCHEMA.read_text() + TRAINING_SCHEMA.read_text())
 
     def connect(self):
@@ -61,6 +62,7 @@ class Store:
             (trip,),
         ).fetchall()
         return {
+            "reservations": [dict(row) for row in conn.execute("SELECT activity,reservation FROM stop_reservations WHERE trip=?", (trip,))],
             "moves": [dict(row) for row in conn.execute("SELECT activity, day, period FROM moves WHERE trip = ?", (trip,))],
             "additions": [dict(row) for row in conn.execute("SELECT place, day, period FROM additions WHERE trip = ?", (trip,))]
                          + [{"place": row["id"], "day": row["day"], "period": row["period"]} for row in ideas if row["day"]],
@@ -133,6 +135,18 @@ class Store:
                             raise RequestError(409, "This stop is no longer scheduled.")
                     conn.execute("INSERT INTO activity_states (trip, activity, state) VALUES (?, ?, ?)"
                                  " ON CONFLICT(trip, activity) DO UPDATE SET state = excluded.state", (trip_id, activity, state))
+            elif action == "reservation":
+                value = data.get("reservation")
+                if value not in ("Walk-in", "Needs booking") or not isinstance(activity, str):
+                    raise RequestError(400, "Choose a reservation status.")
+                record = activities.get(activity)
+                saved = activity.removeprefix("saved:") if activity.startswith("saved:") else ""
+                if ((record and locked(record)) or (not record and not conn.execute(
+                        "SELECT 1 FROM additions WHERE trip=? AND place=? UNION ALL SELECT 1 FROM ideas WHERE trip=? AND id=? AND day IS NOT NULL",
+                        (trip_id, saved, trip_id, saved)).fetchone()) or conn.execute(
+                        "SELECT 1 FROM activity_states WHERE trip=? AND activity=? AND state='booked'", (trip_id, activity)).fetchone()):
+                    raise RequestError(409, "Refresh the stop before changing its reservation.")
+                conn.execute("INSERT OR REPLACE INTO stop_reservations VALUES(?,?,?)", (trip_id, activity, value))
             elif action == "set-task":
                 task, done = data.get("task"), data.get("done")
                 if not isinstance(task, str) or not any(entry["id"] == task and entry["status"] != "Canceled" for entry in trip["tasks"]):
@@ -146,7 +160,7 @@ class Store:
                 if preference not in ("optional", "priority") or not isinstance(enabled, bool) or not isinstance(activity, str):
                     raise RequestError(400, "Choose a valid plan preference.")
                 record = activities.get(activity)
-                if not record and preference == "priority" and activity.startswith("saved:"):
+                if not record and activity.startswith("saved:"):
                     saved = activity.removeprefix("saved:")
                     scheduled = conn.execute("SELECT 1 FROM additions WHERE trip = ? AND place = ? UNION ALL"
                                              " SELECT 1 FROM ideas WHERE trip = ? AND id = ? AND day IS NOT NULL",
@@ -154,7 +168,9 @@ class Store:
                     if not scheduled:
                         raise RequestError(409, "This stop is no longer scheduled.")
                 elif (not record or locked(record) or record["status"] == "Optional"
-                        or (preference == "optional" and record.get("time"))):
+                        or (preference == "optional" and record.get("time") and not conn.execute(
+                            "SELECT 1 FROM moves WHERE trip=? AND activity=? AND (day<>? OR period<>?)",
+                            (trip_id, activity, record["date"], record["period"])).fetchone())):
                     raise RequestError(409, "Only flexible activities can be changed this way.")
                 conn.execute(f"INSERT INTO activity_preferences (trip, activity, {preference}) VALUES (?, ?, ?)"
                              f" ON CONFLICT(trip, activity) DO UPDATE SET {preference} = excluded.{preference}",

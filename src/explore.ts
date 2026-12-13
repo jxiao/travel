@@ -67,7 +67,7 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
     select.append(new Option("All " + title.toLowerCase(), ""), ...options.map((option) => new Option(option, option)));
     select.value = current ?? "";
     label.append(select);
-    controls.append(label);
+    if (options.length) controls.append(label);
     select.addEventListener("change", () => { state[key] = select.value; displayLimit = pageSize; render(); });
     return select;
   };
@@ -133,13 +133,19 @@ export function explore(trip: ViewTrip, state: ExploreState, { nearbyDay, fromDa
       inputs[key].value = "";
       state[key] = "";
     }
+    state.search = search.value = "";
+    state.mode = "list";
     state.nearby = proximity.checked = false;
     state.recommended = false;
     displayLimit = pageSize;
     render();
   });
   controls.append(reset);
-  section.append(search, viewControls, advanced, resultsRow, body);
+  section.append(search);
+  const area = inputs.city.closest("label");
+  if (area && (inputs.city.options.length > 2 || inputs.city.value)) section.append(area);
+  if (day) section.append(nearbyFilter);
+  section.append(viewControls, advanced, resultsRow, body);
   mapButton.addEventListener("click", () => {
     state.mode = state.mode === "map" ? "list" : "map";
     render();

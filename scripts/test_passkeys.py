@@ -45,6 +45,8 @@ def run(folder):
     subprocess.run([WRANGLER, "d1", "migrations", "apply", "travel-journal", *flags], env=env, check=True)
     seed = folder / "seed.sql"
     subprocess.run(["python3", "scripts/prepare_worker.py", "seed", "--data-dir", "examples/trips", "--out", seed], check=True)
+    with seed.open("a") as stream:
+        stream.write("""UPDATE trip_seeds SET document=json_set(document,'$.activities[1].time','14:00') WHERE id='sample';""")
     subprocess.run([WRANGLER, "d1", "execute", "travel-journal", *flags, "--file", seed], env=env, check=True)
     pages = folder / "pages"
     subprocess.run(["python3", "scripts/build_pages.py", "--api-origin", API, "--output", pages], check=True)
@@ -128,6 +130,23 @@ def check(browser, local, pages, accounts, folder):
     owner = "Bearer " + last_login["token"]
     basic = base64.b64encode(("second:" + accounts["second"]).encode()).decode()
     second = "Bearer " + post("session", {}, "Basic " + basic)[1]["token"]
+    note = {"id": "00000000-0000-4000-8000-000000000001", "note": "Fictional suggestion", "stop": "sample-market-stop"}
+    assert post("feedback/sample", note)[0] == 401
+    assert post("feedback/missing", note, owner)[0] == 404
+    assert post("feedback/sample", {**note, "stop": "missing"}, owner)[0] == 404
+    assert post("feedback/sample", note, owner)[0] == 200
+    assert post("feedback/sample", note, owner)[0] == 200
+    for account, count in [(owner, 1), (second, 0)]:
+        request = Request(local + "/api/feedback/sample", headers={"Authorization": account, "Origin": ORIGIN})
+        with urlopen(request) as response:
+            assert len(json.load(response)) == count
+    move = {"action": "move", "activity": "sample-market-stop", "day": "2090-06-04", "period": "Evening"}
+    optional = {"action": "activity-preference", "activity": move["activity"], "preference": "optional", "enabled": True}
+    assert post("plan/sample", optional, owner)[0] == 409
+    assert post("plan/sample", move, owner)[0] == 200
+    assert post("plan/sample", optional, owner)[0] == 200
+    assert post("plan/sample", {**optional, "activity": "sample-arrival"}, owner)[0] == 409
+    assert post("plan/sample", {"action": "reservation", "activity": move["activity"], "reservation": "Walk-in"}, owner)[0] == 200
     key = assertion["response"]["id"]
     assert post("passkeys/list", {}, second)[1]["keys"] == []
     assert post("passkeys/remove", {"id": key}, second)[0] == 401

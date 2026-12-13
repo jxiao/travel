@@ -38,6 +38,7 @@ export async function snapshot(db: D1Database, id: string): Promise<SharedPlan> 
   ]);
   const ideaRows = ideas.results as IdeaRow[];
   return {
+    reservations: (await db.prepare("SELECT activity,reservation FROM stop_reservations WHERE trip=?").bind(id).all<{activity:string; reservation:"Needs booking"|"Walk-in"}>()).results,
     moves: moves.results as SharedPlan["moves"],
     additions: [...additions.results as SharedPlan["additions"],
       ...ideaRows.flatMap(({ id: place, day, period }) => day && period ? [{ place, day, period }] : [])],
@@ -119,6 +120,20 @@ async function saveIdea(db: D1Database, trip: Trip, data: Record<string, unknown
 
 export async function update(db: D1Database, trip: Trip, data: Record<string, unknown>) {
   const { action, place, activity, day, period, visited } = data;
+  if (action === "reservation") {
+    const value = data.reservation;
+    if (typeof activity !== "string" || (value !== "Walk-in" && value !== "Needs booking")) throw new ApiError(400, "Choose a reservation status.");
+    const record = trip.activities.find(a => a.id === activity);
+    if (record && (fixedActivity(record) || record.status === "Canceled")) throw new ApiError(409, "This commitment is locked.");
+    const saved = activity.startsWith("saved:") ? activity.slice(6) : "";
+    const result = await db.prepare(`INSERT INTO stop_reservations SELECT ?,?,? WHERE
+      (? OR EXISTS(SELECT 1 FROM additions WHERE trip=? AND place=?) OR EXISTS(SELECT 1 FROM ideas WHERE trip=? AND id=? AND day IS NOT NULL))
+      AND NOT EXISTS(SELECT 1 FROM activity_states WHERE trip=? AND activity=? AND state='booked')
+      ON CONFLICT(trip,activity) DO UPDATE SET reservation=excluded.reservation`)
+      .bind(trip.id,activity,value,Number(Boolean(record)),trip.id,saved,trip.id,saved,trip.id,activity).run();
+    if (!result.meta.changes) throw new ApiError(409, "Refresh the stop before changing its reservation.");
+    return;
+  }
   if (action === "training") {
     const { traveler } = data;
     const date = trip.days.find(({ date }) => date === day);
@@ -172,18 +187,20 @@ export async function update(db: D1Database, trip: Trip, data: Record<string, un
       throw new ApiError(400, "Choose a valid plan preference.");
     }
     const record = trip.activities.find(({ id }) => id === activity);
-    const saved = !record && preference === "priority" && activity.startsWith("saved:") ? activity.slice(6) : undefined;
+    const saved = !record && activity.startsWith("saved:") ? activity.slice(6) : undefined;
     if (saved) {
-      const result = await db.prepare(`INSERT INTO activity_preferences (trip, activity, priority)
+      const result = await db.prepare(`INSERT INTO activity_preferences (trip, activity, ${preference})
         SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM additions WHERE trip = ? AND place = ?)
           OR EXISTS (SELECT 1 FROM ideas WHERE trip = ? AND id = ? AND day IS NOT NULL)
-        ON CONFLICT(trip, activity) DO UPDATE SET priority = excluded.priority`)
+        ON CONFLICT(trip, activity) DO UPDATE SET ${preference} = excluded.${preference}`)
         .bind(trip.id, activity, Number(enabled), trip.id, saved, trip.id, saved).run();
       if (!result.meta.changes) throw new ApiError(409, "This stop is no longer scheduled.");
       return;
     }
     if (!record || fixedActivity(record) || ["Canceled", "Optional"].includes(record.status) ||
-        (preference === "optional" && record.time)) {
+        (preference === "optional" && record.time && !await db.prepare(
+          "SELECT 1 FROM moves WHERE trip=? AND activity=? AND (day<>? OR period<>?)"
+        ).bind(trip.id, activity, record.date, record.period).first())) {
       throw new ApiError(409, "Only flexible activities can be changed this way.");
     }
     await db.prepare(`INSERT INTO activity_preferences (trip, activity, ${preference}) VALUES (?, ?, ?)

@@ -1,3 +1,4 @@
+import { feedbackTools } from "./feedback.js";
 import { connectApi, type Api } from "./api.js";
 import {
   periods, type Amount, type AppConfig, type Booking, type ChatReply, type ChatTurn, type Day, type EditDraft,
@@ -11,7 +12,7 @@ import { ideaDialog, type EditIdea } from "./ideas.js";
 import { restaurants } from "./restaurants.js";
 import { tripChat } from "./chat.js";
 import { stopThumbnail } from "./locations.js";
-import { hasOfflineCopy, offlineSettings, showOfflineTrip } from "./offline.js";
+import { offlineStatus, hasOfflineCopy, offlineSettings, showOfflineTrip } from "./offline.js";
 import { $, addressTools, details, directions, errorMessage, formatDate, formatTime, icon, link, longDate, node, panel, routeDate, tag } from "./ui.js";
 
 const sections = [
@@ -102,7 +103,7 @@ function overview(trip: ViewTrip) {
   const print = node("button", "Print itinerary");
   print.className = "print-button";
   print.addEventListener("click", () => window.print());
-  section.append(print);
+  section.append(details("Print", print));
   return section;
 }
 
@@ -165,11 +166,6 @@ function bookings(trip: Trip) {
   section.append(details("Known booking totals by currency",
     node("p", "Based on listed booking amounts. Payment, receipt and included tax lines describe those same bookings. Race entry amount, unpriced items and separately payable taxes are outside these totals."),
     ...[...totals].map(([currency, cents]) => node("p", formatMoney({ currency, amount: cents / 100 })))));
-  const unbooked = trip.activities.filter((item) => item.status === "Needs booking" && !item.state);
-  if (unbooked.length) {
-    section.append(node("h3", "Still to reserve"));
-    for (const item of unbooked) section.append(link(item.title + " · " + formatDate(item.date), "#day-" + item.date, "list-link"));
-  }
   const travelerBookings = trip.activities.filter((item) => item.state === "booked");
   if (travelerBookings.length) {
     section.append(node("h3", "Marked booked by a traveler"));
@@ -304,8 +300,13 @@ function mergePlan(trip: Trip, plan: SharedPlan): ViewTrip {
     if (!place || activities.some((record) => record.place === place.id && !["Optional", "Canceled"].includes(record.status))) continue;
     const activity = "saved:" + place.id;
     activities.push({ id: activity, date: addition.day, period: addition.period,
-      title: place.title, place: place.id, status: "Planned", flexibility: "Flexible",
+      title: place.title, place: place.id, status: preferences.get(activity)?.optional ? "Optional" : "Planned",
+      madeOptional: preferences.get(activity)?.optional, flexibility: "Flexible",
       priority: preferences.get(activity)?.priority, state: states.get(activity) });
+  }
+  for (const row of plan.reservations ?? []) {
+    const activity = activities.find(a => a.id === row.activity);
+    if (activity && !fixed(activity)) activity.reservation = row.reservation;
   }
   const checks = new Map(plan.checklist?.map(({ task, done }) => [task, done]));
   const tasks = trip.tasks.map((task) => {
@@ -360,7 +361,7 @@ function editDialog(trip: ViewTrip, item: EditDraft, save: SavePlan) {
   const activity = item.action === "move" ? trip.activities.find(({ id }) => id === item.activity) : undefined;
   const canPrefer = Boolean(trip.activityPreferences && activity && !fixed(activity) &&
     (activity.status !== "Optional" || activity.madeOptional));
-  optional.hidden = !canPrefer || Boolean(activity?.time || savedPlace);
+  optional.hidden = !canPrefer || Boolean(activity?.time || activity?.state === "booked");
   priority.hidden = !canPrefer || Boolean(activity?.madeOptional);
   optional.textContent = activity?.madeOptional ? "Put back on the plan" : "Make optional";
   priority.textContent = activity?.priority ? "Remove priority" : "Mark as priority";
@@ -368,7 +369,7 @@ function editDialog(trip: ViewTrip, item: EditDraft, save: SavePlan) {
   include.hidden = !canSetStatus || (activity?.status !== "Optional" && activity?.state !== "planned") ||
     activity?.state === "skipped" || activity?.state === "booked" || Boolean(activity?.madeOptional);
   include.textContent = activity?.state === "planned" ? "Return to optional ideas" : "Put on the plan";
-  skip.hidden = !canSetStatus;
+  skip.hidden = !canSetStatus || activity?.state === "booked";
   book.hidden = !canSetStatus || activity?.state === "skipped";
   skip.textContent = activity?.state === "skipped" ? "Restore to plan" : "Skip this stop";
   book.textContent = activity?.state === "booked" ? "Clear booked status" : "Mark as booked";
@@ -398,6 +399,15 @@ function editDialog(trip: ViewTrip, item: EditDraft, save: SavePlan) {
       setBusy(false);
     }
   };
+  $("reservation-heading").hidden = book.hidden;
+  for (const [id, value] of [["needs-reservation", "Needs booking"], ["walk-in", "Walk-in"]] as const) {
+    const button = $(id) as HTMLButtonElement;
+    button.hidden = book.hidden || activity?.state === "booked";
+    button.setAttribute("aria-pressed", String((activity?.reservation ?? activity?.status) === value));
+    button.onclick = () => {
+      if (activity && !submit.disabled) void changePreference({ action: "reservation", activity: activity.id, reservation: value }, value);
+    };
+  }
   include.onclick = () => {
     if (activity) void changePreference({ action: "activity-state", activity: activity.id,
       state: activity.state === "planned" ? null : "planned" },
@@ -499,7 +509,14 @@ async function start() {
   let trip: ViewTrip = offline?.trip ?? { ...seed, visited: [] };
   let canEdit = false;
   const exploreState: ExploreState = {};
+  const feedback = api && connected?.hosted ? feedbackTools(api,id) : undefined;
+  const notices = new Map<string,string>();
+  const preferences = connected?.updates?.(id);
+  const dismissed = new Set<string>(preferences?.dismissed ?? []);
+  let muted = preferences?.muted ?? false;
+  const rememberUpdates = () => connected?.updates?.(id, { dismissed: [...dismissed].slice(-150), muted });
   const planPath = "plan/" + encodeURIComponent(id);
+  let lastChange = 0;
   let lastPlan = "";
   if (api) try {
     const plan = await api.request<SharedPlan>(planPath);
@@ -550,6 +567,7 @@ async function start() {
       });
       trip = mergePlan(seed, result);
       lastPlan = JSON.stringify(result);
+      lastChange = Date.now();
       if (render) navigate(false, true);
     }).finally(() => { pendingWrites -= 1; });
     pendingWrite = write.catch(() => {});
@@ -616,10 +634,50 @@ async function start() {
 
   function tripWorkspace(hash: string) {
     const view = panel("trip", "Trip details");
+    const pending = trip.activities.filter(a => (a.reservation ?? a.status) === "Needs booking" &&
+      a.state !== "skipped" && a.state !== "booked").sort((a,b) => a.date.localeCompare(b.date));
+    const queue = panel("booking-queue", "Needs booking");
+    for (const a of pending) {
+      const place = trip.places.find(p => p.id === a.place);
+      const row = node("article", "", "card");
+      row.append(link(formatDate(a.date) + " · " + a.title, "#day-" + a.date));
+      if (a.whenToBook) row.append(node("p", a.whenToBook));
+      const url = place?.bookingUrl ?? a.url ?? place?.url;
+      if (url) row.append(link("Booking information", url, "action"));
+      queue.append(row);
+    }
+    if (pending.length) view.append(queue);
+    const updates = node("div");
+
+    const reminders = trip.tasks.filter(t => t.status === "Open" && t.deadline &&
+      t.deadline.date >= tripToday(t.deadline.zone) && t.deadline.date <= new Date(Date.parse(tripToday(t.deadline.zone)) + 7*86400000).toISOString().slice(0,10));
+    const messages = new Map(notices);
+    for (const item of pending) {
+      const opens = item.bookingOpens;
+      if (!opens) continue;
+      const today = tripToday(opens.zone);
+      const week = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0,10);
+      if (opens.date >= today && opens.date <= week)
+        messages.set("booking:" + item.id + opens.date, item.title + " · Booking opens " + timeLabel(opens));
+    }
+    for (const t of reminders) messages.set(t.id + t.deadline!.date, t.title + " · " + timeLabel(t.deadline!));
+    for (const [key, message] of messages) {
+      if (muted || dismissed.has(key)) continue;
+      const row = node("p", message + " ");
+      const dismiss = node("button", "Dismiss");
+      dismiss.onclick = () => { dismissed.add(key); rememberUpdates(); row.remove(); };
+      row.append(dismiss);
+      updates.append(row);
+    }
+    if (!updates.childElementCount) updates.append(node("p", muted ? "Updates muted for this visit." : "You’re up to date."));
+    const mute = node("button", muted ? "Unmute updates" : "Mute for this visit");
+    mute.onclick = () => { muted = !muted; rememberUpdates(); navigate(false,true); };
+    view.append(details("Updates", updates, mute));
+    if (feedback && navigator.onLine) view.append(feedback.more());
     const groups = [
       ["bookings", "Bookings", () => bookings(trip)],
       ["tasks", "Planning checklist", () => tasks(trip, canEdit && navigator.onLine ? change : undefined)],
-      ...(offline || connected?.hosted ? [["offline", "Offline access", () => offlineSettings(() => trip, offline?.savedAt)] as const] : []),
+      ...(offline || connected?.hosted ? [["offline", "Offline access · " + offlineStatus(lastChange), () => offlineSettings(() => trip, offline?.savedAt)] as const] : []),
       ["references", "References and research", () => references(trip)],
       ...(trip.guides?.length ? [["logistics", "Logistics, training routes & race prep", () => travelGuides(trip)] as const] : []),
     ] as const;
@@ -627,6 +685,9 @@ async function start() {
       const content = render();
       content.querySelector(":scope > h2")?.remove();
       const group = details(title, content);
+      if (id === "offline") content.addEventListener("offline-copy-change", () => {
+        group.querySelector("summary")!.textContent = "Offline access · " + offlineStatus(lastChange);
+      });
       group.classList.add("trip-group");
       const requested = hash === id || (id === "bookings" && hash.startsWith("booking-"));
       group.open = requested || openTripSections.has(id);
@@ -664,7 +725,7 @@ async function start() {
         if (trip.days.some((entry) => entry.date === date)) selectedDay = date;
       }
       if (!dayNavigation || current !== active || refresh) {
-        dayNavigation = itinerary(trip, today, { maps, change: editing && trip.training ? change : undefined, edit: editing ? edit : undefined, editIdea: trip.ideas && editing ? editIdea : undefined });
+        dayNavigation = itinerary(trip, today, { maps, suggest: editing ? feedback?.compose : undefined, change: editing && trip.training ? change : undefined, edit: editing ? edit : undefined, editIdea: trip.ideas && editing ? editIdea : undefined });
         content.replaceChildren(dayNavigation.section);
       }
       if (selectedDay) dayNavigation.show(selectedDay);
@@ -681,7 +742,8 @@ async function start() {
       const savedTab = link("Places", "#places");
       const restaurantTab = link("Food", "#places-restaurants");
       (restaurantRoute || discoveryRoute ? restaurantTab : savedTab).setAttribute("aria-current", "page");
-      tabs.append(savedTab, restaurantTab);
+      if (restaurantRoute || discoveryRoute) tabs.append(savedTab);
+      else tabs.append(link("Find food", "#places-restaurants", "action"));
       content.replaceChildren(tabs);
       if (back) content.append(back);
       if (discoveryRoute || (restaurantRoute && !trip.guides?.length)) {
@@ -768,7 +830,14 @@ async function start() {
       if (snapshot === lastPlan) return;
       canEdit = true;
       lastPlan = snapshot;
-      trip = mergePlan(seed, plan);
+      lastChange = Date.now();
+      const updated = mergePlan(seed, plan);
+      for (const item of updated.activities) {
+        const old = trip.activities.find(a => a.id === item.id);
+        if (old && (old.date !== item.date || old.period !== item.period || old.state !== item.state || old.reservation !== item.reservation))
+          notices.set(item.id + item.date + item.period + item.state + item.reservation, item.title + " · Plan updated for " + formatDate(item.date));
+      }
+      trip = updated;
       connectionStatus();
       navigate(false, true);
     } catch {
