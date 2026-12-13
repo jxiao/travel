@@ -596,6 +596,8 @@ async function start() {
         navigate(false, true);
         const stop = addedToDay && place ? document.getElementById("stop-saved:" + place) : null;
         const focus = stop ?? document.getElementById("add-stop");
+        const disclosure = !stop && focus?.closest("details");
+        if (disclosure) disclosure.open = true;
         focus?.focus({ preventScroll: !stop });
         announcePlan(addedToDay ? "Stop added to this day." : "Idea saved for later.");
         return;

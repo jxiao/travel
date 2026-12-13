@@ -161,7 +161,13 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     else if (next === ordered[0] && leg?.destination) nextCard.append(directions(leg.destination, leg.origin, leg.mode, "Check route"));
     head.append(nextCard);
   }
-  if (day.description) head.append(print ? node("p", displayTimes(day.description)) : details("Day notes", node("p", displayTimes(day.description))));
+  const dayDetails = details(leg ? "Day details · Transport" : "Day details");
+  dayDetails.classList.add("day-details");
+  if (day.description) {
+    const notes = node("p", displayTimes(day.description));
+    if (print) head.append(notes);
+    else dayDetails.append(node("h3", "Day notes", "subheading"), notes);
+  }
   const facts = node("div", "", "day-facts");
   const stay = node("div");
   stay.append(node("span", "Tonight", "eyebrow"), hotel
@@ -207,7 +213,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
       quick.append(workout);
     }
     quick.append(link("Saved options", "#places-options-" + day.date, "action"));
-    section.append(details("Day options", quick));
+    dayDetails.append(node("h3", "Day options", "subheading"), quick);
   }
   const luggage = trip.luggage.find((item) => item.date === day.date);
   const logistics = day.logistics?.map(({ title, notes, url }) => {
@@ -224,7 +230,10 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     if (leg.url) transfer.append(link("Operator information", leg.url, "action"));
     logistics.unshift(transfer);
   }
-  if (logistics.length) section.append(details("Logistics", ...logistics));
+  if (logistics.length) {
+    (print ? section : dayDetails).append(node("h3", "Logistics", "subheading"), ...logistics);
+  }
+  if (!print) section.append(dayDetails);
   for (const warning of scheduleWarnings(trip, day)) section.append(node("p", warning, "notice"));
 
   const layout = node("div", "", "day-layout");
