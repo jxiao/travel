@@ -120,3 +120,11 @@ Enrollment and delivery are independent, default-off Worker gates. With both off
 ### Live Activities decision
 
 A narrow candidate is a countdown for one selected train until departure. It requires a signed iOS host and WidgetKit extension using ActivityKit, separate from the PWA. On a Mac with Xcode and an authorized development team, create a staging-only target, supply a fictional departure and timezone, start it from a user tap, render Lock Screen/compact/expanded views, and end it at departure or cancellation. Verify stale data, device lock, accessibility, and manual dismissal on a supported physical iPhone before considering distribution.
+
+### Disposable local HTTPS push stage
+
+With Node 24, the project dependencies (`npm ci`), Python Playwright, Chromium and OpenSSL installed, run `python3 scripts/stage_push_local.py`. It serves the packaged app and Worker at `https://localhost:3144` with a fresh local D1 database, the example trip and two generated fictional accounts. Enrollment is enabled locally. Delivery is disabled and there is no scheduled sender.
+
+In a second terminal run `python3 scripts/test_stage_push.py <private-fixture-directory>`, using the directory printed by the first command. The browser test simulates the push provider and permission prompt and exercises the real app, service worker, authentication and local database. Stop Wrangler with Ctrl-C. The ignored fixture directory under `var/` contains disposable passwords, keys and local state. Keep it private and discard it after testing.
+
+A physical iPhone needs a separate, reachable HTTPS staging origin with trusted TLS, its own Worker, D1, keys and fictional sign-in. Keep delivery disabled for enrollment checks. The loopback test does not exercise Home Screen permissions or Apple delivery.
