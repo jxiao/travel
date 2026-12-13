@@ -98,6 +98,8 @@ main.wrap { padding-block: 28px 70px; }
   border-block: 1px solid var(--line); padding-block: 12px; margin-top: 18px;
 }
 .day-facts .eyebrow { display: block; margin-bottom: 3px; }
+.day-details { padding-block: 0; }
+.day-details > summary { min-height: 44px; padding-block: 10px; }
 .day-sheet > details, .day-sheet > .notice { margin: 12px 0; }
 .day-layout { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr); gap: clamp(24px, 5vw, 70px); align-items: start; }
 .timeline { list-style: none; position: relative; padding-left: 37px; margin: 20px 0; }
