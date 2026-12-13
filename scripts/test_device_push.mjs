@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 import vm from "node:vm";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 const bundled = await build({
   stdin: {
@@ -147,7 +148,7 @@ const vapid = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-25
 const orig = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   assert.equal(url, endpoint);
-  assert.equal(init.redirect, "error");
+  assert.equal(init.redirect, "manual");
   assert.equal(init.body, undefined);
   const jwt = init.headers.Authorization.match(/^vapid t=(.*), k=/)[1];
   const [header, body, sig] = jwt.split(".");
@@ -207,6 +208,33 @@ await deliver(pilot,countSend,noon.getTime());
 assert.equal(pilotSends,1);
 await pilotAction("disable");
 globalThis.fetch = orig;
+// Exercise native workerd Request construction; mocking global fetch skips this step.
+const compat = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+const runtimeScript = bundled.outputFiles[0].text + `
+export default { async fetch(req, env) {
+  const status = await sendDevice(env, "https://web.push.apple.com/fixture", async () => true);
+  return new Response(String(status));
+} };`;
+let providerStatus = 201;
+const seen = [];
+const runtime = new Miniflare(convertV4MiniflareOptions({
+  modules: true, script: runtimeScript, compatibilityDate: compat.compatibility_date,
+  bindings: { PUSH_CONTACT: "mailto:fixture@example.invalid",
+    PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey("jwk", vapid.privateKey)),
+    PUSH_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", vapid.publicKey)).toString("base64url") },
+  outboundService(request) {
+    seen.push(request.url);
+    return new Response(null, {status: providerStatus, headers: {Location: "https://elsewhere.invalid/"}});
+  },
+}));
+try {
+  for (providerStatus of [201, 307]) {
+    assert.equal(await (await runtime.dispatchFetch("https://fixture.invalid/")).text(), String(providerStatus));
+  }
+  assert.deepEqual(seen, Array(2).fill("https://web.push.apple.com/fixture"));
+} finally {
+  await runtime.dispose();
+}
 const events = {},
   shown = [],
   opened = [];

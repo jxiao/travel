@@ -252,7 +252,8 @@ export async function sendDevice(env: PushEnv, endpoint: string, stillConsented:
   return (
     await fetch(endpoint, {
       method: "POST",
-      redirect: "error",
+      // Return 3xx to the caller without forwarding the VAPID header.
+      redirect: "manual",
       signal: AbortSignal.timeout(8000),
       headers: {
         Authorization: "vapid t=" + token + ", k=" + env.PUSH_PUBLIC_KEY,
