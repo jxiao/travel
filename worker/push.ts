@@ -35,10 +35,7 @@ interface Device {
 const dayMs = 86400000;
 export function allowedEndpoint(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 2048) return false;
-  // Exact HTTPS provider routes. Reject redirects, ports, credentials, query strings and fragments.
-  return /^https:\/\/(?:web\.push\.apple\.com\/[A-Za-z0-9_-]+|fcm\.googleapis\.com\/(?:fcm\/send|wp)\/[A-Za-z0-9_:-]+|updates\.push\.services\.mozilla\.com\/wpush\/v[12]\/[A-Za-z0-9_-]+)$/.test(
-    value,
-  );
+  return /^https:\/\/web\.push\.apple\.com\/[A-Za-z0-9_-]+$/.test(value) && !/\s/.test(value);
 }
 function hourAt(zone: string, now: number) {
   return Number(
@@ -109,6 +106,11 @@ async function remove(db: D1Database, d: Device, action: string) {
     audit(db, d, action, Date.now()),
   ]);
 }
+async function hasConsent(db: D1Database, d: Device, pilot: boolean, general: boolean) {
+  return Boolean(await db.prepare(`SELECT 1 FROM push_consent WHERE device=? AND owner=? AND trip=?
+    AND ((action='pilot-consent' AND ?=1) OR (action='apple-consent-v1' AND ?=1))`)
+    .bind(d.id, d.owner, d.trip, Number(pilot), Number(general)).first());
+}
 export async function managePush(env: PushEnv, owner: string, trip: Trip, data: Record<string, unknown>) {
   const db = env.TRAVEL_DB,
     now = Date.now();
@@ -118,21 +120,26 @@ export async function managePush(env: PushEnv, owner: string, trip: Trip, data: 
     .prepare("SELECT * FROM push_devices WHERE endpoint=? AND owner=? AND trip=?")
     .bind(endpoint, owner, trip.id)
     .first<Device>();
-  if (action === "status") return { enabled: Boolean(d && d.expires > now), muted: Boolean(d?.muted) };
+  if (d && data.auth !== d.auth) throw new ApiError(403, "Use this device’s own subscription.");
+  const pilot = owner === await pilotOwner(env);
+  const general = env.PUSH_ENROLL === "1";
+  if (action === "status") return {
+    enabled: Boolean(d && d.expires > now && await hasConsent(db, d, true, true)), muted: Boolean(d?.muted)
+  };
   if (action === "disable") {
     if (d) await remove(db, d, "revoked");
     return { enabled: false };
   }
-  const pilot = owner === await pilotOwner(env);
+  const consented = d && await hasConsent(db, d, pilot, general);
   if (action === "test") {
-    if (!pilot) throw new ApiError(403, "Notification testing is off.");
-    if (!d || d.muted || d.expires <= now || data.auth !== d.auth)
+    if (!pilot && !general) throw new ApiError(403, "Notification testing is off.");
+    if (!consented || d.muted || d.expires <= now)
       throw new ApiError(403, "Enable notifications on this device first.");
     return testDevice(env, d);
   }
   if ((!pilot && env.PUSH_ENROLL !== "1") || !env.PUSH_PUBLIC_KEY) throw new ApiError(403, "Device enrollment is off.");
   if (action === "mute" || action === "resume") {
-    if (!d) throw new ApiError(404, "Device not enrolled.");
+    if (!consented) throw new ApiError(404, "Device not enrolled.");
     const baseline = signals(trip, await snapshot(db, trip.id), now).versions;
     await db.batch([
       db
@@ -170,7 +177,7 @@ export async function managePush(env: PushEnv, owner: string, trip: Trip, data: 
   } catch {
     throw new ApiError(400, "Choose a valid time zone.");
   }
-  if (d && d.expires > now) return { enabled: true, muted: Boolean(d.muted) };
+  if (consented && d.expires > now) return { enabled: true, muted: Boolean(d.muted) };
   if (d) await remove(db, d, "expired");
   const id = crypto.randomUUID();
   const current = signals(trip, await snapshot(db, trip.id), now);
@@ -197,7 +204,7 @@ export async function managePush(env: PushEnv, owner: string, trip: Trip, data: 
           JSON.stringify(current.versions),
           expiry,
         ),
-      audit(db, { id, owner, trip: trip.id }, pilot ? "pilot-consent" : "consent-v1", now),
+      audit(db, { id, owner, trip: trip.id }, pilot ? "pilot-consent" : "apple-consent-v1", now),
     ]);
   } catch {
     throw new ApiError(409, "Could not enroll this device for this trip.");
@@ -272,8 +279,7 @@ export async function deliver(env: PushEnv, send = sendDevice, now = Date.now())
   const owners = new Set(await Promise.all(parseAccounts(env.TRAVEL_ACCOUNTS).map(accountKey)));
   const catalog = await loadCatalog(db);
   for (const d of (await db.prepare("SELECT * FROM push_devices").all<Device>()).results) {
-    if (!general && (d.owner !== pilot || !await db.prepare(
-      "SELECT 1 FROM push_consent WHERE device=? AND action='pilot-consent'").bind(d.id).first())) continue;
+    if (!allowedEndpoint(d.endpoint) || !await hasConsent(db, d, d.owner === pilot, general)) continue;
     if (d.expires <= now || !owners.has(d.owner) || !catalog.trips.some((t) => t.id === d.trip)) {
       await remove(db, d, "expired");
       continue;

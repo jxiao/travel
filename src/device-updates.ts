@@ -10,6 +10,10 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
   const ios =
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!ios && !(/Mac/.test(navigator.platform) && navigator.vendor === "Apple Computer, Inc.")) {
+    status.textContent = "Device alerts are available with Apple Web Push on iPhone, iPad and supported Mac browsers.";
+    return section;
+  }
   if (ios && !matchMedia("(display-mode: standalone)").matches) {
     status.textContent =
       "To enable on iPhone or iPad, add Travel Journal to your Home Screen and open it there.";
@@ -48,7 +52,7 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
     api.request<{ enabled: boolean; muted?: boolean; accepted?: boolean }>("push/" + encodeURIComponent(trip), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Travel-Edit": "1" },
-      body: JSON.stringify({ endpoint: sub?.endpoint, action, ...extra }),
+      body: JSON.stringify({ endpoint: sub?.endpoint, auth: sub?.toJSON().keys?.auth, action, ...extra }),
     });
   function paint(state: { enabled: boolean; muted?: boolean }) {
     enabled = state.enabled;
@@ -101,6 +105,11 @@ export function deviceUpdates(api: Api, trip: string, publicKey: string, enroll:
       sub =
         existing ??
         (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey }));
+      if (new URL(sub.endpoint).origin !== "https://web.push.apple.com") {
+        if (!existing) await sub.unsubscribe();
+        sub = null;
+        throw new Error("This browser does not provide Apple Web Push.");
+      }
       try {
         paint(
           await request("enable", {

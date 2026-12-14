@@ -127,11 +127,12 @@ export default {
         if (path === "/api/catalog") return json(await loadCatalog(env.TRAVEL_DB));
         if (path === "/api/config") {
           const pilot = await pilotOwner(env);
-          const pilotAccess = Boolean(pilot && (await sessionIdentity(env.TRAVEL_DB, authorization, accounts))?.owner === pilot);
+          const session = await sessionIdentity(env.TRAVEL_DB, authorization, accounts);
+          const canEnroll = Boolean(session && (env.PUSH_ENROLL === "1" || session.owner === pilot));
           return json({
-          pushTest: pilotAccess,
+          pushTest: canEnroll,
           pushPublicKey: env.PUSH_PUBLIC_KEY,
-          pushEnrollment: env.PUSH_ENROLL === "1" || pilotAccess,
+          pushEnrollment: canEnroll,
           maps: { key: env.TRAVEL_MAPS_BROWSER_KEY ?? "", mapId: env.TRAVEL_MAPS_MAP_ID ?? "" },
           chat: Boolean(env.OPENAI_API_KEY),
         });
