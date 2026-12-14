@@ -92,6 +92,8 @@ for (const url of [
   "https://web.push.apple.com/key?x=1",
   "https://u@web.push.apple.com/key",
   "http://fcm.googleapis.com/fcm/send/x",
+  "https://fcm.googleapis.com/fcm/send/x",
+  "https://updates.push.services.mozilla.com/wpush/v2/x",
 ])
   assert.equal(allowedEndpoint(url), false);
 await assert.rejects(managePush(env, owner, trip, { ...enroll, consent: false }));
@@ -206,6 +208,32 @@ assert.equal(pilotSends,0); // The 14:00 opening has passed.
 await deliver(pilot,countSend,noon.getTime());
 await deliver(pilot,countSend,noon.getTime());
 assert.equal(pilotSends,1);
+// Rolling out general enrollment must retain the pilot row and its sent-event history.
+const shared = { ...pilot, PUSH_ENROLL: "1", PUSH_DELIVER: "1" };
+const secondEndpoint = endpoint + "-second";
+const act = (action, who=other, extra={}) =>
+  managePush(shared, who, trip, {...enroll, endpoint:secondEndpoint, action, ...extra});
+assert.equal((await managePush(shared, owner, trip, {...enroll,action:"status"})).enabled,true);
+await act("enable");
+await assert.rejects(act("disable",other,{auth:"incorrect"}));
+await assert.rejects(act("resume",other,{auth:"incorrect"}));
+await assert.rejects(act("test",owner));
+await assert.rejects(act("enable",other,{endpoint:"https://fcm.googleapis.com/fcm/send/x"}));
+let targeted=[];
+const record = async (_env, url) => {targeted.push(url); return 201;};
+await deliver(shared,record,noon.getTime());
+assert.deepEqual(targeted,[secondEndpoint]);
+sqlite.prepare("update push_consent set action='consent-v1' where action='apple-consent-v1' and owner=?").run(other);
+sqlite.exec("delete from push_events where device in (select device from push_consent where action='consent-v1')");
+await deliver(shared,record,noon.getTime());
+assert.deepEqual(targeted,[secondEndpoint]);
+assert.equal((await act("status")).enabled,false);
+await assert.rejects(act("test"));
+await act("enable");
+assert.equal((await act("status")).enabled,true);
+await act("disable");
+await deliver(shared,record,noon.getTime());
+assert.deepEqual(targeted,[secondEndpoint]);
 await pilotAction("disable");
 globalThis.fetch = orig;
 // Exercise native workerd Request construction; mocking global fetch skips this step.
