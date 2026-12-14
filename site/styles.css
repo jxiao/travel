@@ -62,13 +62,6 @@ main.wrap { padding-block: 28px 70px; }
 #open-offline { display: inline-flex; align-items: center; min-height: 44px; margin-block: 8px; }
 .skip, .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .skip:focus { z-index: 6; width: auto; height: auto; margin: 8px; clip-path: none; background: var(--paper); padding: 10px; }
-.hero {
-  display: flex; align-items: end; min-height: clamp(205px, 34vw, 380px); padding: clamp(20px, 6vw, 55px);
-  background: var(--accent); color: white; margin-bottom: 26px; border-radius: 10px;
-}
-[data-theme="japan"] .hero { background: linear-gradient(90deg, #10241fe0, #10241f16), url("fuji.webp") center 49% / cover; }
-.hero h1 { font-size: clamp(3.5rem, 10vw, 7rem); letter-spacing: -.06em; margin-block: 5px; }
-.hero .eyebrow { color: #fff; }
 .eyebrow, .stop-time { color: var(--muted); font-size: .75rem; font-weight: 700; letter-spacing: .095em; text-transform: uppercase; }
 .muted, .stop-description { color: var(--muted); }
 .panel > * + * { margin-top: 14px; }
@@ -77,12 +70,8 @@ main.wrap { padding-block: 28px 70px; }
 .route li { border-top: 1px solid var(--line); padding: 8px 0; }
 .route li a { font-weight: 700; }
 .route li span { display: block; font-size: .87rem; color: var(--muted); }
-.overview-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,275px),1fr)); gap: 24px; }
-.overview-card { border-top: 2px solid var(--accent); padding-top: 12px; }
-.overview-card ul, .checklist { list-style: none; padding: 0; }
-.overview-card li, .checklist li, .list-link { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.highlight-list li { display: grid; grid-template-columns: 55px 1fr auto; align-items: center; gap: 8px; }
-.highlight-list .stop-thumbnail { width: 52px; }
+.checklist { list-style: none; padding: 0; }
+.checklist li, .list-link { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .list-link { display: block; }
 .departure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
 .departure a { font-weight: 700; }
@@ -285,8 +274,6 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .day-quick-actions :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; }
 .journey-stop[id] { scroll-margin: 90px 0; }
 @media (max-width: 760px) {
-  .hero { min-height: 175px; }
-  .hero h1 { font-size: clamp(2.5rem, 10vw, 3.75rem); }
   .place-list-item .stop-actions > a, .place-list-item .stop-actions > button { min-height: 44px; }
   .day-controls:has(.today-shortcut) { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; }
   .day-controls select { width: 100%; }
@@ -350,7 +337,26 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .trip-group { background: var(--paper); }
 .trip-group > summary { min-height: 44px; padding-block: 10px; }
 .trip-group > .panel { padding-bottom: 10px; }
-#trip > #overview { margin-top: 26px; }
+#trip > #overview { margin-top: 0; }
+.overview-dates, .outline-date, .outline-pace { color: var(--muted); }
+.trip-route { font-family: var(--serif); font-size: 1.35rem; }
+.trip-prep { border-left: 3px solid var(--accent); padding: 2px 14px; }
+.trip-prep .list-link { display: block; }
+.trip-outline { padding: 0; list-style: none; }
+.trip-outline li { padding-block: 12px; border-top: 1px solid var(--line); }
+.trip-outline p { margin: 3px 0; }
+#overview > h1 { font-size: clamp(2rem, 4.2vw, 3rem); }
+@media (min-width: 761px) {
+  .trip-outline li { display: grid; grid-template-columns: minmax(16em, 1fr) minmax(13em, 1fr); column-gap: 30px; align-items: center; }
+  .outline-day { grid-row: span 3; }
+  .trip-outline li > p { grid-column: 2; }
+}
+.outline-day { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px;
+  align-items: center; min-height: 44px; text-decoration: none; color: inherit; }
+.outline-date { grid-column: 1; font-size: .86rem; }
+.outline-day strong { grid-column: 1; }
+.outline-open { grid-column: 2; grid-row: 1 / 3; color: var(--accent); font-size: .84rem; text-decoration: underline; }
+#tasks, #updates, #logistics, #booking-queue { scroll-margin-top: 88px; }
 #trip-chat-dialog { width: min(650px, calc(100% - 24px)); max-height: calc(100dvh - 26px); overflow-y: auto; }
 #trip-chat-dialog .chat-close { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .route-stop { flex-wrap: wrap; }

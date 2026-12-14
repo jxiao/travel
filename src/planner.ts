@@ -5,14 +5,13 @@ import {
   periods, type Amount, type AppConfig, type Booking, type ChatReply, type ChatTurn, type Day, type EditDraft,
   type LocalTime, type PlanUpdate, type SavePlan, type SharedPlan, type Trip, type ViewTrip,
 } from "./models.js";
-import { scheduleWarnings, tripToday } from "./schedule.js";
+import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
 import { dayCity, dayView, fixed, itinerary, scheduled } from "./journey.js";
 import { travelGuides } from "./trip-guides.js";
 import { explore, type ExploreOptions, type ExploreState } from "./explore.js";
 import { ideaDialog, type EditIdea } from "./ideas.js";
 import { restaurants } from "./restaurants.js";
 import { tripChat } from "./chat.js";
-import { stopThumbnail } from "./locations.js";
 import { offlineStatus, hasOfflineCopy, offlineSettings, showOfflineTrip } from "./offline.js";
 import { $, addressTools, details, directions, errorMessage, formatDate, formatTime, icon, link, longDate, node, panel, routeDate, tag } from "./ui.js";
 
@@ -42,70 +41,83 @@ function openTasks(trip: Trip) {
   return trip.tasks.filter((task) => task.status === "Open");
 }
 
-function overview(trip: ViewTrip) {
-  const section = panel("overview", "Trip overview");
-  section.append(node("p", trip.travelers.join(" & "), "muted"));
+function overview(trip: ViewTrip, pending: Trip["activities"]) {
+  const section = panel("overview");
+  section.append(node("h1", "Trip overview", "section-title"));
+  const dates = formatDate(trip.days[0]?.date ?? trip.start, routeDate) + " – " + formatDate(trip.end);
+  section.append(node("p", trip.name + " · " + dates, "overview-dates"));
+  if (trip.subtitle) section.append(node("p", trip.subtitle));
 
-  const start = trip.days[0];
-  if (start?.date < trip.start) {
-    const reminder = node("aside", "", "notice departure");
-    reminder.append(link(start.title + "", "#day-" + start.date), node("p", formatDate(start.date, longDate)));
-    section.append(reminder);
+  const route: string[] = [];
+  const stays = trip.bookings.filter(b => b.kind === "Hotel" && b.status === "Booked" && b.start && b.end)
+    .sort((a, b) => a.start!.localeCompare(b.start!));
+  const visits = new Set<string>();
+  const overnightCities = new Set(stays.map(stay => stay.city));
+  for (const day of trip.days) {
+    const stops = day.city.split(" → ").map(part => dayCity({city: part})).filter(Boolean);
+    for (const city of [...stops, ...(day.areas ?? [])]) {
+      if (!overnightCities.has(city) && hotelForNight(trip, day.date)) visits.add(city);
+    }
+    for (const city of stops) {
+      if (city !== route.at(-1)) route.push(city);
+    }
   }
+  if (route.length) section.append(node("p", route.join(" → "), "trip-route"));
+  const lodging = details(stays.length ? "Booked stays · " + stays.length : "Overnight stays");
+  for (const stay of stays) {
+    lodging.append(link(formatDate(stay.start!, routeDate) + " – " + formatDate(stay.end!, routeDate) +
+      " · " + [stay.city, stay.title].filter(Boolean).join(" · "), "#booking-" + stay.id, "list-link"));
+  }
+  if (!stays.length) lodging.append(node("p", "No booked stays recorded."));
+  else {
+    const cities = [...new Set(stays.map(s => s.city).filter(Boolean))];
+    if (cities.length) lodging.querySelector("summary")!.textContent = "Staying in " + cities.join(" · ");
+  }
+  section.append(lodging);
+  if (visits.size) section.append(node("p", "Day visits · " + [...visits].join(" · "), "overview-dates"));
 
-  const hotels = trip.bookings.filter((booking) => booking.kind === "Hotel" && booking.status === "Booked");
-  if (hotels.length) {
-    section.append(node("h3", "Where we’re staying"));
-    const route = node("ol", "", "route");
-    for (const stay of hotels) {
-      if (!stay.start || !stay.end) continue;
-      const stop = node("li");
-      const city = stay.city ?? stay.title;
-      const firstDay = trip.days.find(({ date }) => date === stay.start);
-      const area = firstDay?.areas?.includes(city) ? city : dayCity(firstDay ?? { city });
-      stop.append(link(city, "#city-" + encodeURIComponent(area)),
-        node("span", formatDate(stay.start, routeDate) + " – " + formatDate(stay.end, routeDate)));
-      route.append(stop);
-    }
-    section.append(route);
-  }
+  const prep = node("section", "", "trip-prep");
+  prep.append(node("h3", "Prepare", "subheading"));
+  if (pending.length) prep.append(link("Needs booking (" + pending.length + ") · " + pending[0].title,
+    "#booking-queue", "list-link"));
+  const task = openTasks(trip).filter(t => !t.bookingActivity || pending.some(a => a.id === t.bookingActivity)).sort((a,b) => (a.deadline?.date ?? "9999").localeCompare(b.deadline?.date ?? "9999"))[0];
+  prep.append(link(task ? "Checklist · " + task.title + (task.deadline ? " · " + formatDate(task.deadline.date, routeDate) : "") :
+    "Planning checklist", "#tasks", "list-link"));
+  if (hasGuides(trip)) prep.append(link("Transport & travel guides", "#logistics", "list-link"));
+  section.append(prep);
 
-  const overviewGrid = node("div", "", "overview-grid");
-  if (trip.ideas) {
-    const pending = trip.ideas.filter((idea) => !trip.activities.some((item) => item.place === idea.id && scheduled(item)));
-    const ideas = node("section", "", "overview-card");
-    ideas.append(node("h3", "Saved ideas"));
-    if (pending.length) {
-      const list = node("ul", "", "decision-list");
-      for (const idea of pending.slice(0, 3)) {
-        const item = node("li");
-        item.append(link(idea.title, "#idea-" + idea.id));
-        list.append(item);
-      }
-      ideas.append(list);
+  section.append(node("h3", "Day by day", "subheading"));
+  if (!trip.days.length) section.append(node("p", "No itinerary days yet."));
+  const days = node("ol", "", "trip-outline");
+  for (const day of trip.days) {
+    const records = trip.activities.filter(a => a.date === day.date && a.state !== "skipped" && a.status !== "Canceled");
+    const plans = records.filter(scheduled);
+    const anchor = plans.find(a => a.priority) ?? plans.find(fixed) ??
+      periods.flatMap(period => plans.filter(a => a.period === period))[0] ?? records[0];
+    const row = node("li");
+    const jump = link("", "#day-" + day.date, "outline-day");
+    const label = formatDate(day.date, routeDate) + " · " + day.city;
+    jump.setAttribute("aria-label", "Open day · " + label + " · " + day.title);
+    jump.append(node("span", label, "outline-date"), node("strong", day.title), node("span", "Open day →", "outline-open"));
+    row.append(jump);
+    if (anchor) {
+      const status = anchor.state === "booked" ? "Booked" : anchor.reservation ??
+        (anchor.state === "planned" && anchor.status === "Optional" ? "Planned" : anchor.status);
+      row.append(node("p", status + " · " + anchor.title));
+    } else row.append(node("p", "No stops planned."));
+    row.append(node("p", "Pace · " + (day.pace || "Not set"), "outline-pace"));
+    const night = hotelForNight(trip, day.date);
+    if (night?.city && (day.city !== night.city || day.areas?.some(city => city !== night.city))) {
+      row.append(node("p", "Overnight · " + night.city, "muted"));
     }
-    ideas.append(link(pending.length ? "View unscheduled ideas" : "Explore saved places", pending.length ? "#places-ideas" : "#places"));
-    overviewGrid.append(ideas);
+    days.append(row);
   }
-  if (trip.highlights?.length) {
-    const highlights = node("section", "", "overview-card");
-    highlights.append(node("h3", "Trip highlights"));
-    const list = node("ul", "", "highlight-list");
-    for (const highlight of trip.highlights) {
-      const entry = node("li");
-      entry.append(node("span", formatDate(highlight.date, routeDate), "muted"),
-        link(highlight.title, "#day-" + highlight.date), stopThumbnail(highlight.title));
-      list.append(entry);
-    }
-    highlights.append(list);
-    overviewGrid.append(highlights);
-  }
-  section.append(overviewGrid);
-  const print = node("button", "Print itinerary");
-  print.className = "print-button";
-  print.addEventListener("click", () => window.print());
-  section.append(details("Print", print));
+  section.append(days);
   return section;
+}
+
+function hasGuides(trip: Trip) {
+  return Boolean(trip.guides?.length || trip.luggage.length || trip.transport.some(leg => leg.status !== "Booked"));
 }
 
 function card(title: string, status: string) {
@@ -541,9 +553,6 @@ async function start() {
   trips.addEventListener("change", () => { location.href = "?trip=" + encodeURIComponent(trips.value); });
   document.title = trip.name + " · Travel Journal";
   $("trip-name").textContent = trip.name;
-  $("trip-subtitle").textContent = trip.subtitle;
-  $("trip-title").textContent = trip.name;
-  $("trip-summary").textContent = formatDate(trip.start, routeDate) + " – " + formatDate(trip.end);
   document.body.dataset.theme = trip.theme ?? "";
 
   const links = sections.map(([section, label, glyph]) => {
@@ -636,9 +645,10 @@ async function start() {
   });
 
   function tripWorkspace(hash: string) {
-    const view = panel("trip", "Trip details");
+    const view = panel("trip");
     const pending = trip.activities.filter(a => (a.reservation ?? a.status) === "Needs booking" &&
       a.state !== "skipped" && a.state !== "booked").sort((a,b) => a.date.localeCompare(b.date));
+    if (hash === "trip" || hash === "overview") view.append(overview(trip, pending));
     const queue = panel("booking-queue", "Needs booking");
     for (const a of pending) {
       const place = trip.places.find(p => p.id === a.place);
@@ -682,6 +692,7 @@ async function start() {
       updatePanel.append(node("p", "Connect and sign in to manage device notifications.", "muted"));
     else if (connected?.hosted)
       updatePanel.append(node("p", "Device notifications and test sends are currently off.", "muted"));
+    updatePanel.id = "updates";
     updatePanel.open = hash === "updates";
     view.append(updatePanel);
     if (feedback && navigator.onLine) view.append(feedback.more());
@@ -690,7 +701,7 @@ async function start() {
       ["tasks", "Planning checklist", () => tasks(trip, canEdit && navigator.onLine ? change : undefined)],
       ...(offline || connected?.hosted ? [["offline", "Offline access · " + offlineStatus(lastChange), () => offlineSettings(() => trip, offline?.savedAt)] as const] : []),
       ["references", "References and research", () => references(trip)],
-      ...(trip.guides?.length ? [["logistics", "Logistics, training routes & race prep", () => travelGuides(trip)] as const] : []),
+      ...(hasGuides(trip) ? [["logistics", "Transport & travel guides", () => travelGuides(trip)] as const] : []),
     ] as const;
     for (const [id, title, render] of groups) {
       const content = render();
@@ -700,7 +711,7 @@ async function start() {
         group.querySelector("summary")!.textContent = "Offline access · " + offlineStatus(lastChange);
       });
       group.classList.add("trip-group");
-      const requested = hash === id || (id === "bookings" && hash.startsWith("booking-"));
+      const requested = hash === id || (id === "bookings" && hash !== "booking-queue" && hash.startsWith("booking-"));
       group.open = requested || openTripSections.has(id);
       group.addEventListener("toggle", () => {
         if (group.open) openTripSections.add(id);
@@ -709,7 +720,11 @@ async function start() {
       view.append(group);
     }
     if (hash.startsWith("city-")) view.append(cityView(trip, decodeRoute(hash.slice(5))));
-    else view.append(overview(trip));
+    if (trip.highlights?.length) view.append(details("Trip highlights", ...trip.highlights.map(h =>
+      link(formatDate(h.date, routeDate) + " · " + h.title, "#day-" + h.date, "list-link"))));
+    const print = node("button", "Print itinerary");
+    print.onclick = () => window.print();
+    view.append(details("Print", print));
     return view;
   }
 
@@ -719,11 +734,11 @@ async function start() {
       openChat();
       return;
     }
-    const hash = requested === "chat" ? pageHash : requested;
+    const defaultView = !today && tripToday(trip.timezone) < (trip.days[0]?.date ?? trip.start) ? "trip" : "days";
+    const hash = requested === "chat" ? pageHash : requested || defaultView;
     pageHash = hash;
     const active = hash === "places" || hash.startsWith("places-") || (hash.startsWith("idea-") || hash.startsWith("place-")) ? "places" :
       !hash || hash === "days" || hash.startsWith("day-") ? "days" : "trip";
-    $("hero").hidden = active !== "trip" || !["trip", "overview", "more"].includes(hash);
     for (const anchor of links) {
       if (anchor.dataset.section === active) anchor.setAttribute("aria-current", "page");
       else anchor.removeAttribute("aria-current");
@@ -781,9 +796,14 @@ async function start() {
       content.replaceChildren(tripWorkspace(hash));
     }
     if (scroll) {
-      if (hash.startsWith("booking-")) document.getElementById(hash)?.scrollIntoView({ block: "start" });
+      if (hash.startsWith("booking-") || ["tasks", "logistics", "updates", "offline"].includes(hash)) document.getElementById(hash)?.scrollIntoView({ block: "start" });
       else if (hash.startsWith("idea-") || hash.startsWith("place-")) document.getElementById(hash)?.focus();
-      else window.scrollTo(0, 0);
+      else {
+        window.scrollTo(0, 0);
+        if (current === "trip" && hash.startsWith("day-")) {
+          content.querySelector<HTMLSelectElement>(".day-controls select")?.focus({preventScroll: true});
+        }
+      }
     }
     current = active;
     if (requested === "chat") openChat();
