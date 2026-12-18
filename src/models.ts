@@ -65,6 +65,7 @@ export interface Activity extends RecordWithId, Dated {
   durationEstimate?: string;
   offsite?: boolean;
   bookingOpens?: LocalTime;
+  bookingForDate?: string;
   whenToBook?: string;
   alternativeTo?: string;
   reservation?: "Needs booking" | "Walk-in";

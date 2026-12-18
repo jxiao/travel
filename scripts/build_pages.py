@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILES = ("index.html", "styles.css", "fuji.webp", "manifest.webmanifest",
                 *(f"icons/travel-{size}.png" for size in (180, 192, 512)), *(f"photos/{name}.jpg" for name in
                 ("sensoji", "meiji", "kiyomizu", "fushimi", "dotonbori", "nara", "lake-ashi")))
-MODULES = ("api", "chat", "device-updates", "dining", "explore", "feedback", "ideas", "journey", "locations", "maps", "models", "offline",
+MODULES = ("api", "booking-windows", "chat", "device-updates", "dining", "explore", "feedback", "ideas", "journey", "locations", "maps", "models", "offline",
            "passkeys", "planner", "recommendation", "restaurants", "route-review", "schedule", "trip-guides", "ui")
 
 

@@ -1,3 +1,4 @@
+import { bookingMoment, bookingWindows, type BookingWindow } from "./booking-windows.js";
 import { deviceUpdates } from "./device-updates.js";
 import { feedbackTools } from "./feedback.js";
 import { connectApi, type Api } from "./api.js";
@@ -41,7 +42,7 @@ function openTasks(trip: Trip) {
   return trip.tasks.filter((task) => task.status === "Open");
 }
 
-function overview(trip: ViewTrip, pending: Trip["activities"]) {
+function overview(trip: ViewTrip, windows: BookingWindow[]) {
   const section = panel("overview");
   section.append(node("h1", "Trip overview", "section-title"));
   const dates = formatDate(trip.days[0]?.date ?? trip.start, routeDate) + " – " + formatDate(trip.end);
@@ -78,10 +79,24 @@ function overview(trip: ViewTrip, pending: Trip["activities"]) {
 
   const prep = node("section", "", "trip-prep");
   prep.append(node("h3", "Prepare", "subheading"));
-  if (pending.length) prep.append(link("Needs booking (" + pending.length + ") · " + pending[0].title,
-    "#booking-queue", "list-link"));
-  const task = openTasks(trip).filter(t => !t.bookingActivity || pending.some(a => a.id === t.bookingActivity)).sort((a,b) => (a.deadline?.date ?? "9999").localeCompare(b.deadline?.date ?? "9999"))[0];
-  prep.append(link(task ? "Checklist · " + task.title + (task.deadline ? " · " + formatDate(task.deadline.date, routeDate) : "") :
+  if (windows.length) {
+    const upcoming = windows.filter(w => !w.pastVisit);
+    const known = upcoming.find(w => Number.isFinite(w.firstAction));
+    const uncertain = upcoming.find(w => !Number.isFinite(w.firstAction) && w.activity.whenToBook) ??
+      upcoming.find(w => !Number.isFinite(w.firstAction));
+    for (const entry of [known, uncertain]) {
+      if (!entry) continue;
+      const item = link("", "#booking-queue", "list-link");
+      item.append(node("strong", (entry.optional ? "Optional · " : "Needs booking · ") + entry.activity.title),
+        node("span", entry.nextAction, "booking-timing"));
+      prep.append(item);
+    }
+    prep.append(link("All booking windows (" + windows.length + ")", "#booking-queue", "action"));
+  }
+  const task = openTasks(trip).filter(t => !t.bookingActivity || windows.some(w => w.activity.id === t.bookingActivity))
+    .sort((a,b) => (a.deadline ? bookingMoment(a.deadline).time ?? Infinity : Infinity) -
+      (b.deadline ? bookingMoment(b.deadline).time ?? Infinity : Infinity))[0];
+  prep.append(link(task ? "Checklist · " + task.title + (task.deadline ? " · Due " + bookingMoment(task.deadline).label : "") :
     "Planning checklist", "#tasks", "list-link"));
   if (hasGuides(trip)) prep.append(link("Transport & travel guides", "#logistics", "list-link"));
   section.append(prep);
@@ -648,18 +663,24 @@ async function start() {
     const view = panel("trip");
     const pending = trip.activities.filter(a => (a.reservation ?? a.status) === "Needs booking" &&
       a.state !== "skipped" && a.state !== "booked").sort((a,b) => a.date.localeCompare(b.date));
-    if (hash === "trip" || hash === "overview") view.append(overview(trip, pending));
-    const queue = panel("booking-queue", "Needs booking");
-    for (const a of pending) {
+    const windows = bookingWindows(trip);
+    if (hash === "trip" || hash === "overview") view.append(overview(trip, windows));
+    const queue = panel("booking-queue", "When to book");
+    for (const entry of windows) {
+      const a = entry.activity;
       const place = trip.places.find(p => p.id === a.place);
       const row = node("article", "", "card");
-      row.append(link(formatDate(a.date) + " · " + a.title, "#day-" + a.date));
-      if (a.whenToBook) row.append(node("p", a.whenToBook));
+      row.append(node("h3", a.title), node("p", entry.optional ? "Optional" : "Needs booking", "muted"),
+        node("p", entry.timing));
+      if (a.bookingOpens && a.whenToBook) row.append(node("p", a.whenToBook));
+      if (entry.deadline) row.append(node("p", "Checklist deadline · " + entry.deadline.label));
+      const visit = a.bookingForDate ?? a.date;
+      row.append(link((entry.optional ? "Possible visit · " : "Visit · ") + formatDate(visit), "#day-" + visit));
       const url = place?.bookingUrl ?? a.url ?? place?.url;
       if (url) row.append(link("Booking information", url, "action"));
       queue.append(row);
     }
-    if (pending.length) view.append(queue);
+    if (windows.length) view.append(queue);
     const updates = node("div");
 
     const reminders = trip.tasks.filter(t => t.status === "Open" && t.deadline &&
