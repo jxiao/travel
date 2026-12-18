@@ -206,7 +206,7 @@ export interface Trip extends DateRange {
   tasks: Task[];
   references: Reference[];
   luggage: (Titled & Dated & { notes: string })[];
-  highlights?: (Titled & Dated)[];
+  highlights?: (Titled & Dated & { featured?: boolean })[];
   guides?: (Titled & { id: string; notes: string[]; links?: { title: string; url: string }[] })[];
 }
 

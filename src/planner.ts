@@ -64,6 +64,20 @@ function overview(trip: ViewTrip, windows: BookingWindow[]) {
     }
   }
   if (route.length) section.append(node("p", route.join(" → "), "trip-route"));
+  const featured = trip.highlights?.filter(h => h.featured === true);
+  if (featured?.length === 1) {
+    const [highlight] = featured;
+    const index = trip.days.findIndex(day => day.date === highlight.date);
+    if (index >= 0) {
+      const focus = node("p");
+      focus.append(link(highlight.title + " · " + formatDate(highlight.date, routeDate), "#day-" + highlight.date));
+      const context = [trip.days[index - 1], trip.days[index + 1]]
+        .filter(day => day?.pace)
+        .map(day => formatDate(day.date, routeDate) + " · " + day.pace);
+      if (context.length) focus.append(node("span", context.join(" / "), "booking-timing"));
+      section.append(focus);
+    }
+  }
   const lodging = details(stays.length ? "Booked stays · " + stays.length : "Overnight stays");
   for (const stay of stays) {
     lodging.append(link(formatDate(stay.start!, routeDate) + " – " + formatDate(stay.end!, routeDate) +
