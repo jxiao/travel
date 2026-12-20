@@ -42,6 +42,10 @@ function openTasks(trip: Trip) {
   return trip.tasks.filter((task) => task.status === "Open");
 }
 
+function windowId(activityId: string) {
+  return "window-" + encodeURIComponent(activityId);
+}
+
 function overview(trip: ViewTrip, windows: BookingWindow[]) {
   const section = panel("overview");
   section.append(node("h1", "Trip overview", "section-title"));
@@ -100,7 +104,7 @@ function overview(trip: ViewTrip, windows: BookingWindow[]) {
       upcoming.find(w => !Number.isFinite(w.firstAction));
     for (const entry of [known, uncertain]) {
       if (!entry) continue;
-      const item = link("", "#booking-queue", "list-link");
+      const item = link("", "#" + windowId(entry.activity.id), "list-link");
       item.append(node("strong", (entry.optional ? "Optional · " : "Needs booking · ") + entry.activity.title),
         node("span", entry.nextAction, "booking-timing"));
       prep.append(item);
@@ -684,6 +688,9 @@ async function start() {
       const a = entry.activity;
       const place = trip.places.find(p => p.id === a.place);
       const row = node("article", "", "card");
+      row.id = windowId(a.id);
+      row.tabIndex = -1;
+      row.setAttribute("aria-label", a.title);
       row.append(node("h3", a.title), node("p", entry.optional ? "Optional" : "Needs booking", "muted"),
         node("p", entry.timing));
       if (a.bookingOpens && a.whenToBook) row.append(node("p", a.whenToBook));
@@ -694,7 +701,11 @@ async function start() {
       if (url) row.append(link("Booking information", url, "action"));
       queue.append(row);
     }
-    if (windows.length) view.append(queue);
+    if (!windows.length && (hash.startsWith("window-") || hash === "booking-queue")) {
+      queue.append(node("p", "No booking windows to show."));
+    }
+    queue.tabIndex = -1;
+    if (windows.length || hash.startsWith("window-") || hash === "booking-queue") view.append(queue);
     const updates = node("div");
 
     const reminders = trip.tasks.filter(t => t.status === "Open" && t.deadline &&
@@ -771,6 +782,7 @@ async function start() {
     }
     const defaultView = !today && tripToday(trip.timezone) < (trip.days[0]?.date ?? trip.start) ? "trip" : "days";
     const hash = requested === "chat" ? pageHash : requested || defaultView;
+    const previousHash = pageHash;
     pageHash = hash;
     const active = hash === "places" || hash.startsWith("places-") || (hash.startsWith("idea-") || hash.startsWith("place-")) ? "places" :
       !hash || hash === "days" || hash.startsWith("day-") ? "days" : "trip";
@@ -831,7 +843,16 @@ async function start() {
       content.replaceChildren(tripWorkspace(hash));
     }
     if (scroll) {
-      if (hash.startsWith("booking-") || ["tasks", "logistics", "updates", "offline"].includes(hash)) document.getElementById(hash)?.scrollIntoView({ block: "start" });
+      if (hash.startsWith("window-")) {
+        const target = document.getElementById(hash) ?? $("booking-queue");
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: "start"});
+      } else if (previousHash?.startsWith("window-") && (hash === "trip" || hash === "overview")) {
+        const preview = [...content.querySelectorAll<HTMLAnchorElement>(".trip-prep a")]
+          .find(a => a.hash === "#" + previousHash);
+        if (preview) preview.focus();
+        else window.scrollTo(0, 0);
+      } else if (hash.startsWith("booking-") || ["tasks", "logistics", "updates", "offline"].includes(hash)) document.getElementById(hash)?.scrollIntoView({ block: "start" });
       else if (hash.startsWith("idea-") || hash.startsWith("place-")) document.getElementById(hash)?.focus();
       else {
         window.scrollTo(0, 0);
