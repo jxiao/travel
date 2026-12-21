@@ -59,15 +59,15 @@ function transportRow(label: string, destination?: string, origin?: string, mode
   return row;
 }
 
-function placeFacts(place: Place) {
+function placeFacts(place: Place, booked: boolean) {
   const facts = node("div", "", "place-facts");
   for (const [name, value] of [
     ["Branch", place.branch], ["Type", place.subcategory], ["Cuisine", place.cuisine],
     ["Address", place.address], ["Listed hours", place.hours && [place.hours, place.timezone].filter(Boolean).join(" · ")],
     ["Price guide", place.price ?? place.cost], ["Visit estimate", place.duration],
     ["Queue risk", place.queueRisk], ["Our wait limit", place.waitCap],
-    ["Reservations", place.reservation], ["Look for", place.wishlist?.join(" · ")],
-    ["Try", place.order], ["Conditions", place.conditions], ["Walking", place.walking],
+    ["Reservations", booked ? undefined : place.reservation], ["Look for", place.wishlist?.join(" · ")],
+    ["Try", booked ? undefined : place.order], ["Conditions", place.conditions], ["Walking", place.walking],
     ["Verification", [place.verification, place.verifiedOn && formatDate(place.verifiedOn)].filter(Boolean).join(" · ")],
     ["Notes", place.personalNotes],
   ]) if (value) {
@@ -84,23 +84,23 @@ function placeFacts(place: Place) {
     facts.append(photo);
   }
   if (place.url) facts.append(link("Official information", place.url, "action"));
-  if (place.bookingUrl) facts.append(link("Check booking options", place.bookingUrl, "action"));
+  if (!booked && place.bookingUrl) facts.append(link("Check booking options", place.bookingUrl, "action"));
   for (const source of place.sources ?? []) facts.append(link(source.title, source.url, "action"));
   return facts;
 }
 
-export function placeInfo(place: Place, trip: Trip) {
+export function placeInfo(place: Place, trip: Trip, booked = false) {
   const info = node("div", "", "place-info");
   if (place.japanese) {
     const name = node("p", place.japanese, "muted");
     name.lang = "ja";
     info.append(name);
   }
-  if (place.notes) info.append(node("p", place.notes));
-  info.append(placeFacts(place));
+  if (!booked && place.notes) info.append(node("p", place.notes));
+  info.append(placeFacts(place, booked));
   const refs = trip.references.filter((ref) => ref.place === place.id);
   for (const ref of refs) info.append(link(ref.title, ref.url, "action"));
-  for (const id of place.alternatives ?? []) {
+  for (const id of booked ? [] : place.alternatives ?? []) {
     const alternative = trip.places.find((entry) => entry.id === id);
     if (alternative) info.append(link("Alternative · " + alternative.title, "#place-" + id, "action"));
   }
@@ -291,8 +291,9 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     intro.append(text);
     if (!print) intro.append(stopThumbnail(place?.title ?? plan.title, place?.category));
     item.append(intro);
+    const bookedStop = plan.state === "booked" || (fixed(plan) && plan.status !== "Fixed event");
     if (plan.notes) item.append(node("p", displayTimes(plan.notes), "stop-description"));
-    else if (place?.notes) item.append(node("p", place.notes, "stop-description"));
+    else if (!bookedStop && place?.notes) item.append(node("p", place.notes, "stop-description"));
     if (print && place?.address) item.append(node("p", place.address, "print-address"));
     const actions = node("div", "", "stop-actions");
     if (query) {
@@ -307,7 +308,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
       predecessor = plan.id;
     }
     if (plan.booking) actions.append(link("Booking details", "#booking-" + plan.booking, "action"));
-    if (plan.url) actions.append(link("Official information", plan.url, "action"));
+    if (plan.url && !(bookedStop && plan.url === place?.bookingUrl)) actions.append(link("Official information", plan.url, "action"));
     if (!print && place?.id.startsWith("idea:") && place.url) actions.append(savedPlaceLink(place.url));
     if (!print && !fixed(plan) && edit) {
       const move = node("button", "Change plan", "action");
@@ -321,7 +322,7 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
       actions.append(details("More", button));
     }
     if (actions.childElementCount) item.append(actions);
-    if (place && !print && !place.id.startsWith("idea:")) item.append(details("Place details", placeInfo(place, trip)));
+    if (place && !print && !place.id.startsWith("idea:")) item.append(details("Place details", placeInfo(place, trip, bookedStop)));
     timeline.append(item);
     timelineRows.set(plan.id, item);
   }
