@@ -387,3 +387,7 @@ dialog [role="status"]:not(:empty) { color: #692c20; }
 .dining-listing { display: block; width: fit-content; font-size: .84rem; }
 
 .booking-timing { display: block; margin-top: 3px; font-weight: normal; }
+
+.full-day { padding-block: .75rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.full-day ul { list-style: none; margin: 0; padding: 0; }
+.full-day li { margin-block: .6rem; }
