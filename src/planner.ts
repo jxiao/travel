@@ -7,7 +7,7 @@ import {
   type LocalTime, type PlanUpdate, type SavePlan, type SharedPlan, type Trip, type ViewTrip,
 } from "./models.js";
 import { hotelForNight, scheduleWarnings, tripToday } from "./schedule.js";
-import { dayCity, dayView, fixed, itinerary, scheduled } from "./journey.js";
+import { dayCity, dayView, fixed, itinerary, orderedStops, scheduled } from "./journey.js";
 import { travelGuides } from "./trip-guides.js";
 import { explore, type ExploreOptions, type ExploreState } from "./explore.js";
 import { ideaDialog, type EditIdea } from "./ideas.js";
@@ -119,7 +119,7 @@ function overview(trip: ViewTrip, windows: BookingWindow[]) {
   if (hasGuides(trip)) prep.append(link("Transport & travel guides", "#logistics", "list-link"));
   section.append(prep);
 
-  section.append(node("h3", "Day by day", "subheading"));
+  section.append(node("h3", "Day by day", "subheading"), link("Full itinerary", "#full-itinerary", "action"));
   if (!trip.days.length) section.append(node("p", "No itinerary days yet."));
   const days = node("ol", "", "trip-outline");
   for (const day of trip.days) {
@@ -147,6 +147,38 @@ function overview(trip: ViewTrip, windows: BookingWindow[]) {
   }
   section.append(days);
   return section;
+}
+
+function fullItinerary(trip: ViewTrip) {
+  const view = panel("full-itinerary");
+  view.append(link("Trip overview", "#overview"), node("h1", "Full itinerary", "section-title"));
+  if (!trip.days.length) view.append(node("p", "No itinerary days yet."));
+  for (const day of trip.days) {
+    const section = node("section", "", "full-day");
+    const heading = node("h2", "", "subheading");
+    heading.append(link(formatDate(day.date, routeDate) + " · " + day.title, "#day-" + day.date));
+    section.append(heading);
+    const records = trip.activities.filter(a => a.date === day.date && a.status !== "Canceled" && a.state !== "skipped");
+    const planned = orderedStops(records, day);
+    const optional = periods.flatMap(period => records.filter(a => a.period === period && !scheduled(a)));
+    if (!planned.length) section.append(node("p", "No planned stops."));
+    for (const group of [planned, optional]) {
+      if (!group.length) continue;
+      if (group === optional) section.append(node("h3", "Optional alternatives"));
+      const list = node("ul");
+      for (const stop of group) {
+        const status = stop.state === "booked" || stop.status === "Booked" ? "Booked" :
+          stop.reservation ?? (stop.status === "Optional" && stop.state === "planned" ? "Planned" : stop.status);
+        const item = node("li");
+        item.append(node("strong", stop.title), node("span", (stop.time ? formatTime(stop.time) : stop.period) +
+          " · " + status, "booking-timing"));
+        list.append(item);
+      }
+      section.append(list);
+    }
+    view.append(section);
+  }
+  return view;
 }
 
 function hasGuides(trip: Trip) {
@@ -678,6 +710,7 @@ async function start() {
   });
 
   function tripWorkspace(hash: string) {
+    if (hash === "full-itinerary") return fullItinerary(trip);
     const view = panel("trip");
     const pending = trip.activities.filter(a => (a.reservation ?? a.status) === "Needs booking" &&
       a.state !== "skipped" && a.state !== "booked").sort((a,b) => a.date.localeCompare(b.date));

@@ -124,15 +124,19 @@ function finishRow(stop: HotelStop, print: boolean) {
   return item;
 }
 
-export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, suggest, print = false }: DayOptions = {}) {
-  const section = node("article", "", "day-sheet");
-  section.id = print ? "print-" + day.date : "day-" + day.date;
-  const plans = trip.activities.filter((plan) => plan.date === day.date && plan.status !== "Canceled");
-  const ordered = periods.flatMap((period) => {
+export function orderedStops(plans: Activity[], day: Day) {
+  return periods.flatMap((period) => {
     const stops = plans.filter((plan) => plan.period === period && scheduled(plan));
     if (!day.protected?.some((window) => window.period === period)) return stops;
     return [...stops.filter(fixed), ...stops.filter((plan) => !fixed(plan))];
   });
+}
+
+export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, suggest, print = false }: DayOptions = {}) {
+  const section = node("article", "", "day-sheet");
+  section.id = print ? "print-" + day.date : "day-" + day.date;
+  const plans = trip.activities.filter((plan) => plan.date === day.date && plan.status !== "Canceled");
+  const ordered = orderedStops(plans, day);
   const skipped = plans.filter((plan) => plan.state === "skipped");
   const optional = plans.filter((plan) => plan.status === "Optional" && !plan.state &&
     !ordered.some((entry) => entry.place && entry.place === plan.place));
