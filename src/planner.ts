@@ -932,8 +932,18 @@ async function start() {
   window.addEventListener("offline", connectionChanged);
   connectionStatus();
   let refreshedAt = Date.now();
+  let refreshing = false;
+  function refreshBlocked() {
+    if (document.hidden || !navigator.onLine || pendingWrites || document.querySelector("dialog[open]")) return true;
+    const day = document.getElementById("days");
+    if (!day) return false;
+    // Rebuilding the day would reset an active control, map, disclosure or draft.
+    return day.contains(document.activeElement) || Boolean(window.getSelection()?.toString()) ||
+      Boolean(day.querySelector('details[open], [data-mode="route"].day-layout, .map-selection:not([hidden]), .map-canvas:not([hidden]), .route-panel input:checked, .route-panel button:disabled')) ||
+      [...day.querySelectorAll("textarea")].some(field => field.value !== field.defaultValue);
+  }
   async function refreshPlan() {
-    if (document.hidden || pendingWrites || document.querySelector("dialog[open]")) return;
+    if (refreshing || refreshBlocked()) return;
     const currentDay = todayOnTrip();
     if (currentDay?.date !== today?.date) {
       if (!pageHash || pageHash === "days") selectedDay = currentDay?.date;
@@ -943,9 +953,11 @@ async function start() {
     if (!api || !navigator.onLine || Date.now() - refreshedAt < 10_000) return;
     refreshedAt = Date.now();
     const version = writeVersion;
+    const route = location.hash;
+    refreshing = true;
     try {
       const plan = await api.request<SharedPlan>(planPath);
-      if (version !== writeVersion || document.querySelector("dialog[open]")) return;
+      if (version !== writeVersion || route !== location.hash || refreshBlocked()) return;
       const snapshot = JSON.stringify(plan);
       if (snapshot === lastPlan) return;
       canEdit = true;
@@ -957,13 +969,26 @@ async function start() {
         if (old && (old.date !== item.date || old.period !== item.period || old.state !== item.state || old.reservation !== item.reservation))
           notices.set(item.id + item.date + item.period + item.state + item.reservation, item.title + " · Plan updated for " + formatDate(item.date));
       }
+      const anchor = [...document.querySelectorAll<HTMLElement>("#days .journey-stop[id]")]
+        .find(stop => stop.getBoundingClientRect().bottom > 80 && stop.getBoundingClientRect().top < innerHeight);
+      const offset = anchor?.getBoundingClientRect().top;
+      const scroll = window.scrollY;
       trip = updated;
       connectionStatus();
       navigate(false, true);
+      if (scroll && current === "days") {
+        const retained = anchor && document.getElementById(anchor.id);
+        window.scrollTo(0, retained && offset !== undefined ? window.scrollY + retained.getBoundingClientRect().top - offset : scroll);
+      }
     } catch {
       // Keep the visible itinerary available if the connection drops.
+    } finally {
+      refreshing = false;
     }
   }
+  if (connected?.hosted) window.setInterval(() => {
+    if (current === "days" && canEdit) void refreshPlan();
+  }, 75_000);
   document.addEventListener("visibilitychange", refreshPlan);
   navigate(Boolean(location.hash));
   $("status").textContent = "";
