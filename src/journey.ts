@@ -296,6 +296,12 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     else if (!bookedStop && place?.notes) item.append(node("p", place.notes, "stop-description"));
     if (print && place?.address) item.append(node("p", place.address, "print-address"));
     const actions = node("div", "", "stop-actions");
+    if (!print && bookedStop && plan.ticketUrl && URL.canParse(plan.ticketUrl)) {
+      const ticket = new URL(plan.ticketUrl);
+      if (ticket.protocol === "https:" && !ticket.username && !ticket.password) {
+        actions.append(link("Display tickets", ticket.href, "primary"));
+      }
+    }
     if (query) {
       actions.append(directions(query));
       if (!print) {
