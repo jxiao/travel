@@ -42,10 +42,31 @@ export function nearbyPlaces(trip: Trip, day?: Day) {
       day.neighborhoods?.some((name) => place.neighborhood === name || place.neighborhood.split(" / ").includes(name))));
 }
 
+function ticketAction(plan: Activity) {
+  const booked = plan.state === "booked" || (fixed(plan) && plan.status !== "Fixed event");
+  if (!booked || !plan.ticketUrl || !URL.canParse(plan.ticketUrl)) return;
+  const ticket = new URL(plan.ticketUrl);
+  if (ticket.protocol === "https:" && !ticket.username && !ticket.password) {
+    return link("Display tickets", ticket.href, "primary");
+  }
+}
+
+function minutesSinceMidnight(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 function upcoming(trip: Trip, day: Day, plans: Activity[]) {
   const time = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: day.timezone ?? trip.timezone,
   }).format(new Date());
+  const now = minutesSinceMidnight(time);
+  const ongoing = plans.find(plan => {
+    if (!plan.time || !plan.durationMinutes || plan.durationMinutes <= 0) return false;
+    const elapsed = now - minutesSinceMidnight(plan.time);
+    return elapsed >= 0 && elapsed < plan.durationMinutes;
+  });
+  if (ongoing) return ongoing;
   const period = time < "12:00" ? "Morning" : time < "17:00" ? "Afternoon" : "Evening";
   return plans.find((plan) => plan.time ? plan.time >= time : periods.indexOf(plan.period) >= periods.indexOf(period));
 }
@@ -159,6 +180,8 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     const nextText = node("div");
     nextText.append(node("p", "Next up · " + (next.time ? formatTime(next.time) : next.period), "eyebrow"), node("strong", displayTimes(next.title)));
     nextCard.append(nextText);
+    const ticket = ticketAction(next);
+    if (ticket) nextCard.append(ticket);
     const destination = queryFor(next);
     if (next.booking) nextCard.append(link("Booking details", "#booking-" + next.booking, "action"));
     else if (destination) nextCard.append(directions(destination));
@@ -296,12 +319,8 @@ export function dayView(trip: Trip, day: Day, { maps, edit, editIdea, change, su
     else if (!bookedStop && place?.notes) item.append(node("p", place.notes, "stop-description"));
     if (print && place?.address) item.append(node("p", place.address, "print-address"));
     const actions = node("div", "", "stop-actions");
-    if (!print && bookedStop && plan.ticketUrl && URL.canParse(plan.ticketUrl)) {
-      const ticket = new URL(plan.ticketUrl);
-      if (ticket.protocol === "https:" && !ticket.username && !ticket.password) {
-        actions.append(link("Display tickets", ticket.href, "primary"));
-      }
-    }
+    const ticket = !print && ticketAction(plan);
+    if (ticket) actions.append(ticket);
     if (query) {
       actions.append(directions(query));
       if (!print) {
